@@ -1,49 +1,86 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CV fit score</title>
-<style>
-  :root { --bg:#fff; --fg:#1b1f24; --mute:#59636e; --line:#d0d7de; --good:#1a7f37; --mid:#9a6700; --bad:#cf222e; --blk:#6e40c9; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0d1117; --fg:#e6edf3; --mute:#9198a1; --line:#30363d; --good:#3fb950; --mid:#d29922; --bad:#f85149; --blk:#a371f7; } }
-  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,sans-serif; max-width:860px; margin-inline:auto; }
-  h1 { font-size:1.4rem; } h2 { font-size:1.05rem; margin-top:1.6rem; }
-  form { display:flex; gap:8px; flex-wrap:wrap; } input { flex:1 1 280px; padding:8px; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:6px; }
-  button { padding:8px 14px; font:inherit; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; cursor:pointer; }
-  button:focus-visible, input:focus-visible { outline:3px solid var(--blk); outline-offset:2px; }
-  .overall { font-size:3rem; font-weight:700; line-height:1; } .muted { color:var(--mute); }
-  .bar { height:12px; border-radius:6px; background:var(--line); overflow:hidden; } .bar > i { display:block; height:100%; }
-  .cat { display:grid; grid-template-columns:11rem 1fr 3rem; gap:10px; align-items:center; margin:6px 0; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
-  .cell { border:2px solid; border-radius:8px; padding:8px; } .cell b, .cell span { display:block; } .cell small { color:var(--mute); display:block; }
-  .proven { border-color:var(--good); } .partial { border-color:var(--mid); } .missing { border-color:var(--bad); } .not_claimed { border-color:var(--blk); border-style:dashed; }
-  .state-proven { color:var(--good); } .state-partial { color:var(--mid); } .state-missing { color:var(--bad); } .state-not_claimed { color:var(--blk); }
-  li { margin:6px 0; } pre { white-space:pre-wrap; border:1px solid var(--line); border-radius:8px; padding:12px; }
-  #status { min-height:1.5em; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CV fit score - Verified Apply</title>
+  <link rel="stylesheet" href="/web/style.css">
+  <style>
+    .main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+    .jobform { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .jobform input { flex: 1 1 18rem; }
+    .overall { display: flex; align-items: center; gap: 1rem; }
+    .overall .num { font-size: 3rem; font-weight: 750; line-height: 1; }
+    .cat { display: grid; grid-template-columns: 11rem 1fr 2.5rem; gap: .6rem; align-items: center; margin: .4rem 0; font-size: .9rem; }
+    .bar { height: .7rem; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .bar i { display: block; height: 100%; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
+    .cell { border: 2px solid; border-radius: 10px; padding: .55rem .65rem; font-size: .9rem; }
+    .cell b, .cell span, .cell small { display: block; } .cell small { color: var(--ink-soft); }
+    .proven { border-color: var(--accent); background: var(--accent-soft); }
+    .partial { border-color: var(--ask); background: var(--ask-soft); }
+    .missing { border-color: var(--danger); background: #fdecea; }
+    .not_claimed { border-color: var(--approve); border-style: dashed; background: var(--approve-soft); }
+    .weak { margin: 0; padding-left: 1.1rem; display: grid; gap: .5rem; font-size: .9rem; }
+    pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .75rem; font: inherit; font-size: .85rem; }
+    .topbar a { color: #fff; }
+  </style>
 </head>
 <body>
-<h1>How well does my CV fit this job?</h1>
-<form id="f"><label for="u" class="muted" style="flex-basis:100%">Job link (an H agent reads the page) </label>
-  <input id="u" type="url" placeholder="https://company.example/jobs/123" required>
-  <button type="submit">Read job and score</button></form>
-<p id="status" role="status" aria-live="polite" class="muted"></p>
-<div id="out" hidden>
-  <p class="muted" id="jobline"></p>
-  <div style="display:flex;gap:20px;align-items:center"><div class="overall" id="overall"></div><div class="muted">out of 100<br>from your CV facts only</div></div>
-  <h2>Scores</h2><div id="cats"></div>
-  <h2>Keyword heat map</h2><div class="grid" id="heat"></div>
-  <h2>Weaknesses</h2><ul id="weak"></ul>
-  <h2>Rewrite help</h2>
-  <p class="muted">Rewrites use only facts your CV proves. Anything missing stays out.</p>
-  <button id="rw" type="button">Rewrite my CV and cover letter</button>
-  <div id="rwout"></div>
-</div>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">VA</span>
+      <div>
+        <strong>Verified Apply</strong>
+        <span class="tagline">How well does your CV fit this job?</span>
+      </div>
+    </div>
+    <div class="controls"><a href="/web/index.html">Back to the application</a></div>
+  </header>
+
+  <main class="stage">
+    <div class="main">
+      <section class="panel" aria-labelledby="job-heading">
+        <h2 id="job-heading">Job link <span class="muted">· an H agent reads the page</span></h2>
+        <form id="f" class="jobform">
+          <label for="u" class="muted" hidden>Job link</label>
+          <input id="u" type="url" placeholder="https://company.example/jobs/123" required>
+          <button type="submit">Read job and score</button>
+        </form>
+        <p id="status" role="status" aria-live="polite" class="muted"></p>
+      </section>
+
+      <div id="out" class="main" hidden>
+        <section class="panel" aria-labelledby="score-heading">
+          <p class="eyebrow" id="jobline"></p>
+          <h2 id="score-heading">Fit score</h2>
+          <div class="overall"><span class="num" id="overall"></span><span class="muted">out of 100, from your CV facts only</span></div>
+          <div id="cats"></div>
+        </section>
+        <section class="panel" aria-labelledby="heat-heading">
+          <h2 id="heat-heading">Keyword heat map</h2>
+          <div class="grid" id="heat"></div>
+        </section>
+      </div>
+    </div>
+
+    <aside class="side" id="side" hidden>
+      <section class="panel" aria-labelledby="weak-heading">
+        <h2 id="weak-heading">Weaknesses</h2>
+        <ul class="weak" id="weak"></ul>
+      </section>
+      <section class="panel" aria-labelledby="rw-heading">
+        <h2 id="rw-heading">Rewrite help</h2>
+        <p class="muted">Uses only facts your CV proves. Anything missing stays out.</p>
+        <p><button id="rw" type="button">Rewrite my CV and cover letter</button></p>
+        <div id="rwout"></div>
+      </section>
+    </aside>
+  </main>
 <script>
 const $ = (id) => document.getElementById(id);
 const LABEL = {proven:"Proven", partial:"Partly", missing:"Missing", not_claimed:"Not claimed"};
-const colour = (n) => n >= 70 ? "var(--good)" : n >= 40 ? "var(--mid)" : "var(--bad)";
+const colour = (n) => n >= 70 ? "var(--accent)" : n >= 40 ? "var(--ask)" : "var(--danger)";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 let job = null;
 
@@ -54,7 +91,7 @@ async function post(url, body) {
 }
 
 function render(s) {
-  $("out").hidden = false;
+  $("out").hidden = false; $("side").hidden = false;
   $("jobline").textContent = [s.job.title, s.job.company].filter(Boolean).join(" at ");
   $("overall").textContent = s.overall; $("overall").style.color = colour(s.overall);
   $("cats").replaceChildren(...s.categories.map((c) => {
