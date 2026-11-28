@@ -31,7 +31,7 @@ mimetypes.add_type("text/css", ".css")
 app = FastAPI(title="Verified Apply")
 
 # gate.py (P2) and verifier.py (P3) are owned by PhillysTheBest; mount them when present.
-for _name in ("gate", "verifier", "tts", "jobreader", "chat", "health"):
+for _name in ("gate", "verifier", "tts", "jobreader", "chat", "health", "cvstore"):
     try:
         app.include_router(__import__(_name).router)
     except ImportError:
