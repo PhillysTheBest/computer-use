@@ -116,10 +116,11 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   await page.getByLabel("Your answer").press("Enter")
   await page.getByLabel("Your answer").waitFor({ state: "hidden" })
   emit("status", { state: "approving", session_id: "demo" })
-  const approval = { call_id: "a1", summary: "Eight fields are ready", fields: [], fingerprint: "sha256:demo" }
+  const approval = { call_id: "a1", summary: "Eight fields are ready", fields: [{ field: "job_title", value: "Backend Intern" }], fingerprint: "sha256:demo" }
   const approvalHeading = page.getByRole("heading", { name: "Approve this exact page?" })
   emit("approval", approval)
   await approvalHeading.waitFor()
+  assert.deepEqual(await page.locator("#approval-fields dt").allTextContents(), ["Job title"])
   await page.keyboard.press("Escape")
   await approvalHeading.waitFor({ state: "hidden" })
 
