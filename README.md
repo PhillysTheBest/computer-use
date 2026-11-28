@@ -2,7 +2,18 @@
 
 Our entry for the London Computer Use Hackathon run by H Company on Saturday 28 November. The theme is agents that improve the customer experience.
 
-We are building a computer-use agent on the **H Agents API**, which runs a real agent in a browser or on a desktop, with **ElevenLabs** for voice. The exact product idea is not decided yet. Ideas and the chosen one live in [docs/ideas.md](docs/ideas.md) and [docs/project-one-pager.md](docs/project-one-pager.md).
+**Verified Apply** is a job application agent you can hear, stop and trust. An H agent fills an application form in a real cloud browser and speaks every step. It claims only what the CV proves, and asks you about anything else. It submits only after you approve the exact screen you heard. A second, read-only H session then checks the result and issues a receipt with sources and a replay link. Built on the **H Agents API**, with **ElevenLabs** for voice. One page: [docs/project-one-pager.md](docs/project-one-pager.md). How it fits together: [docs/architecture.md](docs/architecture.md).
+
+## Run it
+
+```bash
+cp .env.example .env            # fill in HAI_API_KEY (and ELEVENLABS_API_KEY, optional)
+pip install -r server/requirements.txt
+cloudflared tunnel --url http://localhost:8000      # put the https URL in PUBLIC_BASE_URL in .env
+python -m uvicorn --app-dir server main:app --port 8000
+```
+
+Open http://localhost:8000/ and press Run. Keys: Space pauses, Esc cancels, Enter approves. Checks: `scripts/check.sh`. Demo runbook: [docs/demo-script.md](docs/demo-script.md).
 
 **Submissions close at 16:00 sharp (London time).** Finalists pitch at 17:15.
 
@@ -47,6 +58,9 @@ On macOS or Linux the same steps work with `cp .env.example .env` and `curl -H "
 | Path | What it holds |
 |---|---|
 | `docs/` | Event brief, judging criteria, idea notes, requirements, architecture, demo script, task board and decision log |
+| `server/` | FastAPI server: filler (H session 1), human gate, verifier (H session 2), SSE stream, TTS |
+| `web/` | Dashboard: narration log, speech, question and approval panels, live screen, receipt |
+| `testform/` | The 3-page test application form the agent fills (with traps and a tamper switch) |
 | `contracts/` | API, schema and event shapes agreed before parallel work (`schemas/`, `events/`) |
 | `tests/` | Test fixtures and integration tests |
 | `scripts/check.sh` | Fast checks to run before opening a PR |
@@ -56,7 +70,6 @@ On macOS or Linux the same steps work with `cp .env.example .env` and `curl -H "
 | `AGENTS.md` | Team rules every coding agent follows (`CLAUDE.md` pulls it in) |
 | `START_HERE.md` | Kickoff checklist |
 
-App code goes under `apps/` and `services/` once the idea and architecture are agreed.
 
 ## Key docs
 
@@ -64,7 +77,7 @@ App code goes under `apps/` and `services/` once the idea and architecture are a
 - [docs/event-brief.md](docs/event-brief.md): rules, schedule and platform notes from the organisers
 - [docs/judging-criteria.md](docs/judging-criteria.md): how entries are scored (computer use and reliability carry half the marks)
 - [AGENTS.md](AGENTS.md): team workflow, ownership and engineering rules
-- [docs/architecture.md](docs/architecture.md) and [docs/requirements.md](docs/requirements.md): what we are building, once decided
+- [docs/architecture.md](docs/architecture.md) and [docs/requirements.md](docs/requirements.md): what we are building
 - [docs/demo-script.md](docs/demo-script.md): the demo plan
 
 ## Team board

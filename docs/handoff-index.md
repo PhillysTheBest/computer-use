@@ -11,4 +11,4 @@ Both long docs are Markdown exports of Claude Docs artifacts:
 - Product layout: https://claude.ai/artifact/1aoDLe6Cht3KG1DVqN14ct
 - Orchestrator handoff: https://claude.ai/artifact/Mr3ayHFoV4377zsRkDTG7s
 
-Open items: the architecture diagram in the product layout is not in the Markdown copy (see the artifact). Unverified: whether H custom tools can hold a run for user approval, and the per-step event format.
+Open items: the architecture diagram in the product layout is not in the Markdown copy (see the artifact). Since verified live: H local tools hold a run while the user answers (`ask_user` and `request_approval` in `server/gate.py`; live run 99bf3d0a), and the per-step event format is handled in `server/filler.py` (see `server/h-notes.md`).
