@@ -60,4 +60,10 @@ def test_send_cv_writes_the_file_to_the_session(client):
         id = "s1"
 
     filler.FillerRun(client_factory=lambda: C())._send_cv(C(), H())
+    import time
+
+    for _ in range(40):  # the copy retries on a background thread
+        if calls:
+            break
+        time.sleep(0.05)
     assert calls == [("s1", cvstore.REMOTE_PATH, PDF)]
