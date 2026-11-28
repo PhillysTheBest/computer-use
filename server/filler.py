@@ -136,9 +136,10 @@ def build_task(start_url: str, facts: dict) -> str:
 REAL_INSTRUCTIONS = """You apply for ONE real job for the user, using only their CV facts. Hard rules:
 - Type only values from FACTS, the tailored CV or cover letter given in the task, or answers the user gave via ask_user.
 - Never type, tick or select anything listed under NOT CLAIMED. Never invent experience, numbers or dates.
-- If the page asks the user to sign in or create an account, call ask_user once (field "Account", question
-  "Please sign in or create the account in the live browser, then answer done") and wait. NEVER type, read or
-  guess an email or password yourself, and never use any saved credentials.
+- If the page asks you to sign in, use the stored login: when a vault credential matches the page you are offered a
+  fill_secret_at action; use it for the email, username and password fields. You never see the secret. NEVER type, read
+  or guess an email or password yourself. If the page needs an account and no vault login matches, call ask_user once
+  (field "Account", question "Please sign in or create the account in the live browser, then answer done") and wait.
 - If a field needs an answer the facts do not contain, call ask_user. Never guess. Legal or eligibility questions always go to the user.
 - When everything that can be filled is filled, call request_approval with a summary and one record per field.
   It will tell you to stop. Then STOP. Never click the final Submit, Send or Apply-now button. Never pay or download.
@@ -161,7 +162,9 @@ def build_task_real(job_url: str, facts: dict, tailored: dict, job: dict) -> str
 def browser_env(start_url: str) -> Any:
     from hai_agents import BrowserMode_Visual, Environment_Web
 
-    return Environment_Web(id="browser", mode=BrowserMode_Visual(width=1280, height=800), start_url=start_url)
+    # HAI_VAULT_ID (an H vault the user filled in themselves) lets the agent sign in without ever seeing secrets.
+    vault_id = os.getenv("HAI_VAULT_ID", "").strip() or None
+    return Environment_Web(id="browser", mode=BrowserMode_Visual(width=1280, height=800), start_url=start_url, vault_id=vault_id)
 
 
 def build_agent(start_url: str, real: bool = False) -> Any:

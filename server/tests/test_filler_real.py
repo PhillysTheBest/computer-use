@@ -36,7 +36,7 @@ def test_real_task_contains_docs_and_stop_rules(monkeypatch):
 def test_real_instructions_never_submit_and_never_touch_passwords():
     ins = " ".join(filler.REAL_INSTRUCTIONS.split())
     assert "Never click the final Submit" in ins
-    assert "NEVER type, read or guess an email or password" in ins
+    assert "NEVER type, read or guess an email or password yourself" in ins and "fill_secret_at" in ins
 
 
 def test_default_agent_unchanged():
@@ -67,3 +67,10 @@ def test_account_question_gets_a_long_timeout(monkeypatch):
     gate.reset()
     gate.ask_user_impl("Account", "Sign in?")
     assert seen["t"] == gate.ACCOUNT_TIMEOUT_S
+
+
+def test_vault_is_bound_only_when_configured(monkeypatch):
+    monkeypatch.delenv("HAI_VAULT_ID", raising=False)
+    assert filler.browser_env("https://example.test/").vault_id is None
+    monkeypatch.setenv("HAI_VAULT_ID", "vault-123")
+    assert filler.browser_env("https://example.test/").vault_id == "vault-123"
