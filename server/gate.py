@@ -211,9 +211,20 @@ def _page_true_fields(fields: list, snapshot: Optional[dict]) -> list:
 # ---------------------------------------------------------------- tools
 
 
+def _real_job_run() -> bool:
+    """True for a job-URL run on a real company form (not our test form)."""
+    job_url = STATE.get("job_url")
+    return bool(job_url) and url_path(job_url) != TEST_FORM_START
+
+
 def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> dict:
     if field.strip().lower() == "account":
         timeout = max(timeout, ACCOUNT_TIMEOUT_S)
+    elif _real_job_run():
+        # Real form: never stall the run on something the CV cannot answer. Leave it blank, keep going, and
+        # list it (with the question) in the dashboard's "Needs your confirmation" panel for the human to fix.
+        emit("field", field=field, value="", source="blank", status="blank", question=question)
+        return {"answer": ""}
     key = _key("ask_user", {"field": field, "question": question})
     with GATE.lock:
         if key in GATE.answers:

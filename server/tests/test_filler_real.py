@@ -74,3 +74,32 @@ def test_vault_is_bound_only_when_configured(monkeypatch):
     assert filler.browser_env("https://example.test/").vault_id is None
     monkeypatch.setenv("HAI_VAULT_ID", "vault-123")
     assert filler.browser_env("https://example.test/").vault_id == "vault-123"
+
+
+def test_facts_path_env_overrides_default(monkeypatch, tmp_path):
+    f = tmp_path / "mine.json"
+    f.write_text('{"candidate": "Test Person", "facts": [], "not_claimed": []}', encoding="utf-8")
+    monkeypatch.setenv("FACTS_FILE", str(f))
+    assert filler.load_facts()["candidate"] == "Test Person"
+    monkeypatch.delenv("FACTS_FILE")
+    assert filler.load_facts()["candidate"] == "Alex Rivera"
+
+
+def test_harvard_uses_explicit_surname():
+    import tailor
+
+    facts = {"candidate": "Anthony Tan Yen Kun", "surname": "Tan", "facts": [], "not_claimed": []}
+    assert tailor._surname(facts) == "Tan"
+
+
+def test_real_form_ask_user_does_not_block_and_is_listed(monkeypatch):
+    import gate
+
+    seen = []
+    monkeypatch.setattr(gate, "emit", lambda type, **f: seen.append((type, f)))
+    monkeypatch.setitem(events.STATE, "job_url", "https://example.test/careers/job/1")
+    out = gate.ask_user_impl("Right to work", "Do you have the right to work?")
+    assert out == {"answer": ""}
+    kind, f = seen[0]
+    assert kind == "field" and f["field"] == "Right to work" and f["status"] == "blank" and "right to work" in f["question"]
+    assert not any(k == "question" for k, _ in seen)

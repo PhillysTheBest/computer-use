@@ -49,6 +49,8 @@ def _has_term(text, term):
 
 
 def _surname(facts):
+    if facts.get("surname"):
+        return facts["surname"]
     name = (facts.get("candidate") or "").strip()
     return name.split()[-1] if name else "Candidate"
 
