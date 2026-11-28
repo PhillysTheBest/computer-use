@@ -405,27 +405,96 @@ async function resolveApproval(approved) {
 byId("approve").addEventListener("click", () => resolveApproval(true))
 byId("reject").addEventListener("click", () => resolveApproval(false))
 
+const chatLog = byId("demo-chat-log")
+const mic = byId("mic")
+const micStatus = byId("mic-status")
+
+function chatLine(speaker, content) {
+  const item = document.createElement("li")
+  const name = document.createElement("strong")
+  name.textContent = speaker
+  item.append(name, document.createTextNode(content))
+  chatLog.append(item)
+  chatLog.scrollTop = chatLog.scrollHeight
+}
+
+// Voice never approves: only these four actions can come back from /api/chat, and approval stays Enter.
+const voiceActions = {
+  run: () => start.click(),
+  pause: () => { if (state === "running") pause.click() },
+  resume: () => { if (state === "paused") pause.click() },
+  cancel: () => cancel.click()
+}
+
+async function sendChat(text) {
+  chatLine("You", text)
+  let result
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    })
+    if (!response.ok) throw new Error(`Request failed (${response.status})`)
+    result = await response.json()
+  } catch (error) {
+    chatLine("Assistant", "I could not reach the server.")
+    return
+  }
+  chatLine("Assistant", result.reply)
+  narrator.clear()
+  narrator.enqueue(result.reply)
+  voiceActions[result.action]?.()
+}
+
 byId("demo-chat-form").addEventListener("submit", event => {
   event.preventDefault()
   const input = byId("demo-chat-input")
   const message = input.value.trim()
   if (!message) return
-
-  const chat = byId("demo-chat-log")
-  for (const [speaker, content] of [
-    ["You", message],
-    ["Demo reply", "Review the job requirements and check which ones your CV supports."]
-  ]) {
-    const item = document.createElement("li")
-    const name = document.createElement("strong")
-    name.textContent = speaker
-    item.append(name, document.createTextNode(content))
-    chat.append(item)
-  }
-  chat.scrollTop = chat.scrollHeight
   input.value = ""
   input.focus()
+  sendChat(message)
 })
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+let recognition = null
+let listening = false
+if (!Recognition) {
+  mic.hidden = true
+  micStatus.textContent = "Voice input needs Chrome or Edge. You can still type a message below."
+} else {
+  recognition = new Recognition()
+  recognition.lang = "en-GB"
+  recognition.interimResults = false
+  recognition.maxAlternatives = 1
+  recognition.onstart = () => {
+    listening = true
+    mic.setAttribute("aria-pressed", "true")
+    mic.textContent = "Listening… (M to stop)"
+    micStatus.textContent = "Listening"
+    narrator.clear()
+  }
+  recognition.onresult = event => {
+    const text = event.results[0]?.[0]?.transcript?.trim()
+    if (text) sendChat(text)
+  }
+  recognition.onerror = event => {
+    micStatus.textContent = event.error === "not-allowed" ? "Microphone blocked. Allow it in the address bar." : `Voice input stopped (${event.error}).`
+  }
+  recognition.onend = () => {
+    listening = false
+    mic.setAttribute("aria-pressed", "false")
+    mic.textContent = "Talk (M)"
+    if (micStatus.textContent === "Listening") micStatus.textContent = ""
+  }
+  mic.addEventListener("click", () => {
+    if (listening) recognition.stop()
+    else {
+      try { recognition.start() } catch { /* already starting */ }
+    }
+  })
+}
 
 document.addEventListener("keydown", event => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
@@ -436,6 +505,11 @@ document.addEventListener("keydown", event => {
     return
   }
   if (event.target.closest("input, textarea, select, button, a, [contenteditable]")) return
+  if (event.key.toLowerCase() === "m" && !mic.hidden) {
+    event.preventDefault()
+    mic.click()
+    return
+  }
   if (event.code === "Space" && !pause.disabled) {
     event.preventDefault()
     pause.click()

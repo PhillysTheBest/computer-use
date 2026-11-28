@@ -69,3 +69,17 @@ def test_provider_order(monkeypatch):
     assert llm.provider() == "groq"
     monkeypatch.setenv("XAI_API_KEY", "x")
     assert llm.provider() == "xai"
+
+
+def test_empty_llm_reply_falls_back_to_the_help_line(monkeypatch):
+    # reasoning models can spend the whole token budget thinking and return ""
+    from fastapi.testclient import TestClient
+    try:
+        import main
+        import chat
+    except ImportError:
+        from server import main, chat
+    monkeypatch.setattr(chat.llm, "available", lambda: True)
+    monkeypatch.setattr(chat.llm, "complete", lambda *a, **k: "  ")
+    r = TestClient(main.app).post("/api/chat", json={"text": "tell me about yourself"})
+    assert r.json()["reply"].startswith("I can start, pause")

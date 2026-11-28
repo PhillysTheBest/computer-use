@@ -110,9 +110,11 @@
       </section>
 
       <section class="panel demo-chat" aria-labelledby="demo-chat-heading">
-        <h2 id="demo-chat-heading">Demo chat</h2>
-        <p class="muted" id="demo-chat-help">Try a message for a sample reply.</p>
-        <ul id="demo-chat-log" role="log" aria-label="Demo chat messages"></ul>
+        <h2 id="demo-chat-heading">Voice assistant</h2>
+        <p class="muted" id="demo-chat-help">Press M or the button and talk, or type. Try "apply", "pause", "where are you". It cannot approve: press Enter for that.</p>
+        <button type="button" id="mic" aria-pressed="false">Talk (M)</button>
+        <p class="muted" id="mic-status" role="status"></p>
+        <ul id="demo-chat-log" role="log" aria-label="Voice assistant messages"></ul>
         <form id="demo-chat-form">
           <label for="demo-chat-input">Message</label>
           <div class="demo-chat-compose">
