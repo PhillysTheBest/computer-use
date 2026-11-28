@@ -305,3 +305,22 @@ def test_test_form_job_url_keeps_the_normal_approval_flow(client, events):
     gate.STATE["job_url"] = "https://abc.trycloudflare.com/form/index.html"
     approve(client, events)
     assert client.get("/api/submit-allowed").json()["allowed"] is True
+
+def test_approval_panel_shows_page_values_not_the_agents_account(client, events):
+    client.post("/api/page-state", json={"url": REVIEW, "fields": FIELDS})
+    told = [
+        {"field": "job_title", "value": "Senior engineer", "source": "f4", "status": "filled"},  # misread
+        {"field": "right_to_work", "value": "Yes", "source": "user", "status": "asked"},
+        {"field": "not_on_page", "value": "z", "source": "blank", "status": "blank"},
+    ]
+    t, out = run_in_thread(gate.request_approval_impl, "3 fields", told)
+    call = wait_for(events, "approval")
+    assert call["fields"] == [
+        {"field": "job_title", "value": "Backend intern", "source": "f4", "status": "filled"},
+        {"field": "right_to_work", "value": "Yes", "source": "user", "status": "asked"},
+        {"field": "not_on_page", "value": "z", "source": "blank", "status": "blank"},
+    ]
+    assert told[0]["value"] == "Senior engineer"  # the agent's list is not mutated
+    client.post("/api/approve", json={"call_id": call["call_id"], "approved": True})
+    t.join(2)
+    assert out["r"]["approved"] is True

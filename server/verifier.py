@@ -59,7 +59,18 @@ def build_verifier_agent(url):
     )
 
 
-def observe():
+def _stop_when(handle, should_stop, done, every=1.0):
+    """Interrupt the verifier session as soon as the run is cancelled, so it frees its H slot."""
+    while not done.wait(every):
+        if should_stop():
+            try:
+                handle.cancel()
+            except Exception:
+                pass
+            return
+
+
+def observe(should_stop=None):
     from hai_client import make_client
 
     client = make_client()
@@ -67,11 +78,17 @@ def observe():
     handle = client.start_session(agent=build_verifier_agent(url),
                                   messages="Read the confirmation reference and all visible fields.",
                                   max_steps=8, max_time_s=90, queue=False)
+    done = threading.Event()
+    if should_stop is not None:
+        threading.Thread(target=_stop_when, args=(handle, should_stop, done),
+                         name="verifier-cancel-watch", daemon=True).start()
     try:
         result = handle.wait_for_completion(timeout_seconds=110)
     except Exception:
         handle.cancel()
         raise
+    finally:
+        done.set()
     if result.status == "idle":
         handle.cancel()
     if result.status not in ("completed", "idle"):
@@ -163,7 +180,7 @@ def start_verifier(job_url):
     def run():
         global _latest
         try:
-            receipt = build_receipt(job_url, records, *observe(), session, replay, _submission_reference())
+            receipt = build_receipt(job_url, records, *observe(should_stop=lambda: not current()), session, replay, _submission_reference())
             if current():
                 _latest = receipt
                 events.emit("receipt", receipt=receipt)
