@@ -1,0 +1,58 @@
+﻿{
+  "candidate": "Alex Rivera",
+  "facts": [
+    {
+      "id": "f1",
+      "kind": "name",
+      "field": "full_name",
+      "text": "Alex Rivera",
+      "value": "Alex Rivera",
+      "source": "cv:line 1"
+    },
+    {
+      "id": "f2",
+      "kind": "contact",
+      "field": "email",
+      "text": "alex.rivera@example.test",
+      "value": "alex.rivera@example.test",
+      "source": "cv:line 2"
+    },
+    {
+      "id": "f3",
+      "kind": "contact",
+      "field": "phone",
+      "text": "07700 900123",
+      "value": "07700 900123",
+      "source": "cv:line 3"
+    },
+    {
+      "id": "f4",
+      "kind": "role",
+      "field": "job_title",
+      "text": "Backend Intern at ExampleCo, June to August 2025",
+      "value": "Backend Intern",
+      "source": "cv:line 6"
+    },
+    {
+      "id": "f5",
+      "kind": "date",
+      "field": "start_date",
+      "text": "Available to start on 12 January 2027.",
+      "value": "2027-01-12",
+      "source": "cv:line 13"
+    },
+    {
+      "id": "f6",
+      "kind": "skill",
+      "field": "skills",
+      "text": "Python, SQL",
+      "value": "Python, SQL",
+      "source": "cv:line 10"
+    }
+  ],
+  "not_claimed": [
+    "Kubernetes",
+    "Right to work in the UK",
+    "Cover note"
+  ]
+}

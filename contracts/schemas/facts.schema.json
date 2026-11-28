@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CV facts (contracts/facts.json)",
+  "description": "Every fact the fake CV proves, with an id. Anything the CV cannot prove goes in not_claimed and must never be typed.",
+  "type": "object",
+  "required": ["candidate", "facts", "not_claimed"],
+  "properties": {
+    "candidate": {"type": "string", "description": "Fake name, e.g. 'Alex Rivera'"},
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "text", "source"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^f[0-9]+$"},
+          "kind": {"enum": ["name", "contact", "role", "employer", "date", "education", "skill", "achievement"]},
+          "field": {"type": "string", "description": "Form field name this fact answers (see form-fields.json), if any"},
+          "text": {"type": "string"},
+          "value": {"type": "string", "description": "Exact value to type into the field"},
+          "source": {"type": "string", "pattern": "^cv:line [0-9]+$"}
+        }
+      }
+    },
+    "not_claimed": {"type": "array", "items": {"type": "string"}}
+  }
+}

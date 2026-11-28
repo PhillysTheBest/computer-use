@@ -1,0 +1,347 @@
+"""Unit tests for the filler: event -> narration mapping on recorded and fake events, run control.
+
+No network: the H client is faked. Run: pytest server/tests/test_filler.py
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+SERVER = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVER))
+
+import events  # noqa: E402
+import filler  # noqa: E402
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+FACTS = filler.load_facts()
+
+
+def policy(content="", reasoning="", tool_reqs=None):
+    return {"type": "AgentEvent", "data": {"kind": "policy_event", "content": content, "reasoning_content": reasoning, "tool_reqs": tool_reqs or []}}
+
+
+# ------------------------------------------------------------ mapping on the recorded T2 session
+
+
+def test_recorded_hello_session_maps_to_one_narration():
+    evs = json.loads((FIXTURES / "hello_events.json").read_text(encoding="utf-8"))
+    mapper = filler.EventMapper(FACTS)
+    out = [item for ev in evs for item in mapper.process(ev)]
+    narr = [f for t, f in out if t == "narration"]
+    assert len(narr) == 1
+    # content was empty and there is no Say: line, so the tool request (answer) names the step
+    assert narr[0]["text"] == "Done, reporting what was filled"
+    assert narr[0]["step"] == 1
+    assert mapper.answer == {"url": "https://example.com/", "title": "Example Domain", "first_link_text": "Learn more"}
+    # idle state change is not a status we forward
+    assert not [f for t, f in out if t == "status"]
+
+
+# ------------------------------------------------------------ narration rules
+
+
+def test_say_line_wins_and_names_a_fact_field():
+    mapper = filler.EventMapper(FACTS)
+    out = mapper.process(policy(reasoning="Say: Typing job title from f4\nThe field is empty, I will type.", tool_reqs=[{"tool_name": "type", "args": {"text": "Backend Intern"}}]))
+    assert out[0] == ("narration", {"text": "Typing job title from f4", "step": 1})
+    assert out[1] == ("field", {"field": "job_title", "value": "Backend Intern", "source": "f4", "status": "filled"})
+
+
+def test_trailing_full_stop_is_dropped_but_urls_kept():
+    assert filler.clamp_words("Typing phone from f3.") == "Typing phone from f3"
+    assert filler.clamp_words("The page is at https://example.com/.") == "The page is at https://example.com/."
+
+
+def test_narration_is_at_most_12_words():
+    mapper = filler.EventMapper(FACTS)
+    out = mapper.process(policy(content="Say: " + " ".join(f"w{i}" for i in range(30))))
+    assert len(out[0][1]["text"].split()) == 12
+
+
+def test_repeated_intent_is_not_re_emitted_but_step_counts():
+    mapper = filler.EventMapper(FACTS)
+    a = mapper.process(policy(content="Say: Clicking the continue arrow"))
+    b = mapper.process(policy(content="Say: Clicking the continue arrow"))
+    c = mapper.process(policy(content="Say: Typing email from f2"))
+    assert [t for t, _ in a] == ["narration"]
+    assert b == []
+    assert c[0][1] == {"text": "Typing email from f2", "step": 3}
+
+
+def test_reasoning_first_sentence_is_last_resort():
+    mapper = filler.EventMapper(FACTS)
+    out = mapper.process(policy(reasoning="I need to scroll down to find the date. Then pick it."))
+    assert out == [("narration", {"text": "I need to scroll down to find the date", "step": 1})]
+
+
+def test_tool_request_fallback_when_no_text():
+    mapper = filler.EventMapper(FACTS)
+    out = mapper.process(policy(tool_reqs=[{"tool_name": "ask_user", "args": {"field": "right_to_work", "question": "Right to work?"}}]))
+    assert out == [("narration", {"text": "Asking you about right_to_work", "step": 1})]
+    assert filler.describe_tool("click_element", {"element": "the arrow button"}) == "Clicking the arrow button"
+    assert filler.describe_tool("request_approval", {}) == "Asking you to approve the review page"
+
+
+def test_ask_user_result_becomes_asked_or_blank_record():
+    mapper = filler.EventMapper(FACTS)
+    asked = mapper.process({"type": "AgentEvent", "data": {"kind": "tool_result", "tool_req": {"tool_name": "ask_user", "args": {"field": "right_to_work"}}, "result": '{"answer": "yes"}'}})
+    blank = mapper.process({"type": "AgentEvent", "data": {"kind": "tool_result", "tool_req": {"tool_name": "ask_user", "args": {"field": "cover_note"}}, "result": {"answer": ""}}})
+    assert asked == [("field", {"field": "right_to_work", "value": "yes", "source": "user", "status": "asked"})]
+    assert blank == [("field", {"field": "cover_note", "value": "", "source": "blank", "status": "blank"})]
+
+
+def test_pause_and_error_events():
+    mapper = filler.EventMapper(FACTS)
+    assert mapper.process({"type": "ActiveStateChangeEvent", "data": {"state": "paused"}}) == [("status", {"state": "paused"})]
+    assert mapper.process({"type": "AgentEvent", "data": {"kind": "error_event", "error": "boom"}}) == [("error", {"message": "boom"})]
+
+
+def test_final_field_records_from_answer():
+    recs = filler.final_field_records(json.dumps({"reached_review": True, "submitted": False, "fields": [{"field": "email", "value": "alex.rivera@example.test", "source": "f2", "status": "filled"}]}))
+    assert recs == [{"field": "email", "value": "alex.rivera@example.test", "source": "f2", "status": "filled"}]
+    assert filler.final_field_records(None) == []
+
+
+def test_final_records_use_form_names_and_empty_blanks():
+    # shape seen in live run f3be3aec: labels instead of names, prose in blank values
+    recs = filler.final_field_records({"fields": [
+        {"field": "Full name", "value": "Alex Rivera", "source": "f1", "status": "filled"},
+        {"field": "Skills", "value": "Python, SQL", "source": "f6", "status": "filled"},
+        {"field": "Right to work in the UK", "value": "(left blank - not claimed)", "source": "blank", "status": "blank"},
+        {"field": "Cover note (optional)", "value": "(left blank)", "source": "blank", "status": "blank"},
+    ]})
+    assert [r["field"] for r in recs] == ["full_name", "skills", "right_to_work", "cover_note"]
+    assert recs[2] == {"field": "right_to_work", "value": "", "source": "blank", "status": "blank"}
+
+
+def test_task_never_lists_not_claimed_as_facts():
+    task = filler.build_task("https://x.test/form/index.html", FACTS)
+    facts_part, _, rest = task.partition("NOT CLAIMED")
+    assert "Kubernetes" not in facts_part and "Kubernetes" in rest
+    assert "f4: job_title = Backend Intern" in facts_part
+
+
+def test_task_asks_the_user_instead_of_forbidding_the_field():
+    # live runs 051dfb13 and 4d0dfa7a: right_to_work was listed as "never enter", so ask_user never ran
+    task = filler.build_task("https://x.test/form/index.html", FACTS)
+    ask_part = task.partition("ASK THE USER")[2].partition("NOT CLAIMED")[0]
+    never_part = task.partition("NOT CLAIMED")[2].partition("Steps:")[0]
+    assert "right_to_work = Right to work in the UK" in ask_part
+    assert "Right to work" not in never_part
+    assert "Kubernetes" in never_part and "Cover note" in never_part
+    assert "cover_note" not in ask_part
+
+
+def test_skill_file_parses():
+    skill = filler.load_skill(SERVER / "skills" / "narrate-and-gate.md")
+    assert skill.name == "narrate-and-gate"
+    assert "request_approval" in skill.body
+
+
+# ------------------------------------------------------------ run control with a fake H client
+
+
+class FakeHandle:
+    def __init__(self):
+        self.id = "sess-fake"
+        self.calls: list[str] = []
+        self.done = threading.Event()
+
+    def get(self):
+        return SimpleNamespace(agent_view_url=f"https://platform.hcompany.ai/agents/sessions/{self.id}")
+
+    def wait_for_completion(self, **_):
+        self.done.wait(5)
+        status = "interrupted" if "cancel" in self.calls else "idle"
+        return SimpleNamespace(status=status, answer={"reached_review": True, "submitted": False, "fields": []}, error=None)
+
+    def pause(self):
+        self.calls.append("pause")
+
+    def resume(self):
+        self.calls.append("resume")
+
+    def send_message(self, text):
+        self.calls.append(f"msg:{text}")
+
+    def cancel(self):
+        self.calls.append("cancel")
+        self.done.set()
+
+
+class FakeClient:
+    def __init__(self, handle):
+        self.handle = handle
+        self.created: dict = {}
+        self.sessions = SimpleNamespace(get_session_changes=self._changes)
+        self._sent = False
+
+    def start_session(self, **params):
+        self.created = params
+        return self.handle
+
+    def _changes(self, session_id, from_index=0, **_):
+        if self._sent:
+            time.sleep(0.05)
+            return None
+        self._sent = True
+        return SimpleNamespace(new_events=[SimpleNamespace(model_dump=lambda mode="json": policy(content="Say: Typing full name from f1"))])
+
+
+@pytest.fixture
+def run(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://tunnel.test/")
+    handle = FakeHandle()
+    client = FakeClient(handle)
+    r = filler.FillerRun(client_factory=lambda: client)
+    q = events.subscribe(replay=False)
+    yield r, handle, client, q
+    handle.done.set()
+    events.unsubscribe(q)
+
+
+def drain(q, until_type=None, until_state=None, timeout=3.0, until_text=None):
+    got, end = [], time.time() + timeout
+    while time.time() < end:
+        try:
+            ev = q.get(timeout=0.1)
+        except Exception:
+            continue
+        got.append(ev)
+        if until_type and ev["type"] == until_type and (until_text is None or ev.get("text") == until_text):
+            break
+        if until_state and ev["type"] == "status" and ev.get("state") == until_state:
+            break
+    return got
+
+
+def test_run_emits_live_view_and_narration_then_409_then_cancel(run):
+    r, handle, client, q = run
+    r.start()
+    got = drain(q, until_type="narration", until_text="Typing full name from f1")
+    types = [e["type"] for e in got]
+    assert "live_view" in types and types[-1] == "narration"
+    boot = [e for e in got if e["type"] == "narration" and e["step"] == 0]
+    assert boot and boot[0]["text"] == "Opening the application form"
+    assert got[-1]["text"] == "Typing full name from f1" and "ts" in got[-1]
+    assert events.STATE["job_url"] == "https://tunnel.test/form/index.html"
+    assert events.STATE["fields"]["full_name"]["source"] == "f1"
+    # session params: our browser start URL, answer schema, no queueing
+    env = client.created["agent"].environments[0]
+    assert env.start_url == "https://tunnel.test/form/index.html"
+    assert client.created["queue"] is False
+    with pytest.raises(filler.RunActive):
+        r.start()
+    r.pause()
+    r.resume()
+    r.send_message("I typed the phone myself")
+    r.cancel()
+    got = drain(q, until_state="cancelled")
+    assert handle.calls[:4] == ["pause", "resume", "msg:I typed the phone myself", "cancel"]
+    r._thread.join(3)
+    assert not r.active
+    assert events.STATE["state"] == "cancelled"
+
+
+def test_idle_finish_cancels_session_and_reports_done(run):
+    r, handle, client, q = run
+    r.start()
+    drain(q, until_type="narration", until_text="Typing full name from f1")
+    handle.done.set()  # session settles idle without approval
+    drain(q, until_state="done")
+    r._thread.join(3)
+    assert "cancel" in handle.calls  # idle slot released
+    assert events.STATE["state"] == "done"
+
+
+@pytest.mark.parametrize("gate_state,expected", [("submitting", "submitting"), ("asking", "asking"), ("paused", "running")])
+def test_session_running_event_does_not_override_gate_states(gate_state, expected):
+    r = filler.FillerRun(client_factory=lambda: None)
+    resumed = SimpleNamespace(model_dump=lambda mode="json": {"type": "ActiveStateChangeEvent", "data": {"state": "running"}})
+    batches = [SimpleNamespace(new_events=[resumed])]
+    client = SimpleNamespace(sessions=SimpleNamespace(get_session_changes=lambda *a, **k: batches.pop() if batches else None))
+    r._stop.set()
+    events.STATE["state"] = gate_state
+    r._tail(client, "sess-fake", filler.EventMapper(FACTS))
+    assert events.STATE["state"] == expected
+
+
+def test_live_view_prefers_public_share_link_on_the_api_host():
+    handle = FakeHandle()
+    client = SimpleNamespace(
+        sessions=SimpleNamespace(share_session=lambda sid: SimpleNamespace(share_url=f"/share/{sid}")),
+        _client_wrapper=SimpleNamespace(get_base_url=lambda: "https://agp.eu.hcompany.ai/api/v2"),
+    )
+    assert filler.FillerRun._live_view_url(client, handle) == "https://agp.eu.hcompany.ai/share/sess-fake"
+
+
+def test_live_view_falls_back_to_the_eu_host(monkeypatch):
+    monkeypatch.delenv("HAI_REGION", raising=False)
+    client = SimpleNamespace(sessions=SimpleNamespace())  # sharing unavailable
+    assert filler.FillerRun._live_view_url(client, FakeHandle()) == "https://platform.eu.hcompany.ai/agent-view/sess-fake"
+
+
+def test_steering_without_run_raises():
+    r = filler.FillerRun(client_factory=lambda: None)
+    with pytest.raises(filler.NoRun):
+        r.pause()
+
+
+def test_start_requires_public_base_url(monkeypatch):
+    monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    with pytest.raises(ValueError):
+        filler.FillerRun(client_factory=lambda: None).start()
+
+
+def test_events_is_one_module_under_both_import_names():
+    sys.path.insert(0, str(SERVER.parent))
+    import importlib
+
+    pkg_events = importlib.import_module("server.events")
+    assert pkg_events is events and pkg_events.STATE is events.STATE
+
+
+def test_start_resets_gate_between_runs(monkeypatch, run):
+    r, handle, client, q = run
+    calls = []
+    monkeypatch.setitem(sys.modules, "gate", SimpleNamespace(reset=lambda: calls.append("reset"), build_gate_tools=lambda: []))
+    r.start()
+    drain(q, until_type="narration", until_text="Typing full name from f1")
+    assert calls == ["reset"]
+
+
+# ------------------------------------------------------------ live agent screen
+
+
+def test_observation_event_becomes_screen_with_page_url():
+    evs = json.loads((FIXTURES / "hello_events.json").read_text(encoding="utf-8"))
+    mapper = filler.EventMapper(FACTS)
+    screens = [f for ev in evs for t, f in mapper.process(ev) if t == "screen"]
+    assert screens, "the recorded session has an observation with a screenshot"
+    assert "/resources/" in screens[0]["source"] and screens[0]["page"] == "https://example.com/"
+
+
+def test_screen_store_fetches_once_by_bucket_and_key():
+    calls = []
+
+    class Sessions:
+        def get_session_resource(self, sid, bucket, key):
+            calls.append((sid, bucket, key))
+            return iter([b"\x89PNG", b"rest"])
+
+    client = SimpleNamespace(sessions=Sessions())
+    store = filler.ScreenStore()
+    n = store.add(client, "s1", "https://agp.eu.hcompany.ai/api/v1/trajectories/s1/resources/bucket-x/s1/shot.png")
+    assert store.get(n) == b"\x89PNGrest" and store.get(n) == b"\x89PNGrest"
+    assert calls == [("s1", "bucket-x", "s1/shot.png")]
+    assert store.get(n + 1) is None
+    store.reset()
+    assert store.get(n) is None

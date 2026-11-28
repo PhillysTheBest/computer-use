@@ -6,3 +6,6 @@ node_modules/
 __pycache__/
 .venv/
 video/exports/
+
+# third-party reference clones (never commit)
+reference/

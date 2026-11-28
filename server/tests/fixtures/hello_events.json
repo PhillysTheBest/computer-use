@@ -1,0 +1,190 @@
+[
+ {
+  "type": "RequestStartEvent",
+  "timestamp": "2026-11-28T12:44:29.533137Z",
+  "data": {}
+ },
+ {
+  "type": "RequestStartDispatchedEvent",
+  "timestamp": "2026-11-28T12:44:30.798152Z",
+  "data": {
+   "status": "finished"
+  }
+ },
+ {
+  "type": "AgentStartedEvent",
+  "timestamp": "2026-11-28T12:44:35.342540Z",
+  "data": {}
+ },
+ {
+  "type": "AgentEvent",
+  "timestamp": "2026-11-28T12:45:23.933286Z",
+  "data": {
+   "kind": "message_event",
+   "caller_id": "user",
+   "content": [
+    "Open https://example.com. Read the page and report its URL, title and the text of the first link. Do not click anything."
+   ]
+  }
+ },
+ {
+  "type": "AgentEvent",
+  "timestamp": "2026-11-28T12:45:24.854883Z",
+  "data": {
+   "kind": "observation_event",
+   "type": "web",
+   "image": {
+    "source": "https://agp.eu.hcompany.ai/api/v1/trajectories/4b46635c-58dc-4707-945c-fd33d1531536/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/4b46635c-58dc-4707-945c-fd33d1531536/screenshot-08ed37c6-7569-4994-9609-49e75250c267.png",
+    "type": "url",
+    "media_type": "image/png"
+   },
+   "metadata": {
+    "url": "https://example.com/",
+    "tabs": [
+     "0"
+    ],
+    "text": "",
+    "title": "Example Domain",
+    "page_size": [
+     480,
+     943
+    ],
+    "current_tab": "0",
+    "viewport_size": [
+     1200,
+     1200
+    ],
+    "cursor_position": [
+     0,
+     0
+    ],
+    "scroll_position": [
+     0,
+     0
+    ]
+   },
+   "text": null
+  }
+ },
+ {
+  "type": "AgentEvent",
+  "timestamp": "2026-11-28T12:45:26.761912Z",
+  "data": {
+   "kind": "policy_event",
+   "reasoning_content": "The page is already loaded at https://example.com/. I can see the title \"Example Domain\" and the first link \"Learn more\". All the information is visible in the screenshot. I can answer directly without clicking anything.\n",
+   "content": "",
+   "tool_reqs": [
+    {
+     "tool_name": "answer",
+     "args": {
+      "url": "https://example.com/",
+      "title": "Example Domain",
+      "first_link_text": "Learn more"
+     },
+     "id": "chatcmpl-tool-b3924cae52cc5447"
+    }
+   ],
+   "validation_errors": []
+  }
+ },
+ {
+  "type": "AgentEvent",
+  "timestamp": "2026-11-28T12:45:26.874677Z",
+  "data": {
+   "kind": "tool_result",
+   "tool_req": {
+    "tool_name": "answer",
+    "args": {
+     "url": "https://example.com/",
+     "title": "Example Domain",
+     "first_link_text": "Learn more"
+    },
+    "id": "chatcmpl-tool-b3924cae52cc5447"
+   },
+   "result": "Answer sent",
+   "truncated": false,
+   "output_artifact_path": null
+  }
+ },
+ {
+  "type": "AgentEvent",
+  "timestamp": "2026-11-28T12:45:26.991653Z",
+  "data": {
+   "kind": "answer_event",
+   "answer": {
+    "url": "https://example.com/",
+    "title": "Example Domain",
+    "first_link_text": "Learn more"
+   },
+   "outcome": null
+  }
+ },
+ {
+  "type": "MetricsUpdateEvent",
+  "timestamp": "2026-11-28T12:45:27.073456Z",
+  "data": {
+   "metrics": {
+    "steps": 1,
+    "cost_per_model": [
+     {
+      "name": "holo4-27b",
+      "input_tokens": 9280,
+      "cached_tokens": 8000,
+      "output_tokens": 104,
+      "reasoning_tokens": 46,
+      "input_cost": 0.000832,
+      "output_cost": 0.000174,
+      "reasoning_cost": 0.000138,
+      "total_cost": 0.001144
+     }
+    ],
+    "input_cost": 0.000832,
+    "output_cost": 0.000174,
+    "reasoning_cost": 0.000138,
+    "total_cost": 0.001144
+   }
+  }
+ },
+ {
+  "type": "MetricsUpdateEvent",
+  "timestamp": "2026-11-28T12:45:27.247664Z",
+  "data": {
+   "metrics": {
+    "steps": 1,
+    "cost_per_model": [
+     {
+      "name": "holo4-27b",
+      "input_tokens": 9280,
+      "cached_tokens": 8000,
+      "output_tokens": 104,
+      "reasoning_tokens": 46,
+      "input_cost": 0.000832,
+      "output_cost": 0.000174,
+      "reasoning_cost": 0.000138,
+      "total_cost": 0.001144
+     }
+    ],
+    "input_cost": 0.000832,
+    "output_cost": 0.000174,
+    "reasoning_cost": 0.000138,
+    "total_cost": 0.001144
+   }
+  }
+ },
+ {
+  "type": "ActiveStateChangeEvent",
+  "timestamp": "2026-11-28T12:45:27.304595Z",
+  "data": {
+   "state": "idle",
+   "pending_tool_calls": null,
+   "pending_approvals": null
+  }
+ },
+ {
+  "type": "AgentCompletionEvent",
+  "timestamp": "2026-11-28T12:45:28.442969Z",
+  "data": {
+   "reason": "stopped"
+  }
+ }
+]

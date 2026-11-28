@@ -1,0 +1,31 @@
+{
+  "description": "Custom tools declared on the filler session. Both run in server/ and block until the user acts in web/. Make both idempotent by call id (the SDK runs tools at least once).",
+  "tools": [
+    {
+      "name": "ask_user",
+      "description": "Ask the user for a form field the CV cannot answer. Call this instead of guessing. Type exactly the answer returned; an empty answer means leave the field blank.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "field": {"type": "string", "description": "form field name, e.g. right_to_work"},
+          "question": {"type": "string", "description": "one short plain question"}
+        },
+        "required": ["field", "question"]
+      },
+      "returns": {"answer": "string"}
+    },
+    {
+      "name": "request_approval",
+      "description": "Call on the review page before clicking submit, with what you see on the page. Click submit only if approved is true. If approved is false, re-read the review page and call again.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {"type": "string", "description": "e.g. '8 fields: 6 from CV, 1 from you, 1 blank'"},
+          "fields": {"type": "array", "items": {"$ref": "schemas/field-record.schema.json"}}
+        },
+        "required": ["summary", "fields"]
+      },
+      "returns": {"approved": "boolean", "reason": "string, e.g. 'page changed after approval was asked'"}
+    }
+  ]
+}
