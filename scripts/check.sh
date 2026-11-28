@@ -15,7 +15,7 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   fi
 fi
 
-"$python" -m pytest -q server/tests
+"$python" -m pytest -q server/tests tests/integration
 node --test web/app.test.cjs testform/form.test.cjs
 "$python" - <<'PY'
 import json
