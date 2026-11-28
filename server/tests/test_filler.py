@@ -278,3 +278,32 @@ def test_start_resets_gate_between_runs(monkeypatch, run):
     r.start()
     drain(q, until_type="narration", until_text="Typing full name from f1")
     assert calls == ["reset"]
+
+
+# ------------------------------------------------------------ live agent screen
+
+
+def test_observation_event_becomes_screen_with_page_url():
+    evs = json.loads((FIXTURES / "hello_events.json").read_text(encoding="utf-8"))
+    mapper = filler.EventMapper(FACTS)
+    screens = [f for ev in evs for t, f in mapper.process(ev) if t == "screen"]
+    assert screens, "the recorded session has an observation with a screenshot"
+    assert "/resources/" in screens[0]["source"] and screens[0]["page"] == "https://example.com/"
+
+
+def test_screen_store_fetches_once_by_bucket_and_key():
+    calls = []
+
+    class Sessions:
+        def get_session_resource(self, sid, bucket, key):
+            calls.append((sid, bucket, key))
+            return iter([b"\x89PNG", b"rest"])
+
+    client = SimpleNamespace(sessions=Sessions())
+    store = filler.ScreenStore()
+    n = store.add(client, "s1", "https://agp.eu.hcompany.ai/api/v1/trajectories/s1/resources/bucket-x/s1/shot.png")
+    assert store.get(n) == b"\x89PNGrest" and store.get(n) == b"\x89PNGrest"
+    assert calls == [("s1", "bucket-x", "s1/shot.png")]
+    assert store.get(n + 1) is None
+    store.reset()
+    assert store.get(n) is None
