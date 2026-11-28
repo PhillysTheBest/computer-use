@@ -37,3 +37,11 @@ def make_client() -> Client:
     region = os.getenv("HAI_REGION", "EU").upper()
     env = HaiAgentsEnvironment.US if region == "US" else HaiAgentsEnvironment.EU
     return Client(environment=env)
+
+
+# One module object whether imported as `hai_client` (server/ on sys.path) or `server.hai_client`
+# (repo root on sys.path, as gate.py and verifier.py do); otherwise STATE/subscribers split.
+import sys as _sys  # noqa: E402
+
+for _alias in ("hai_client", "server.hai_client"):
+    _sys.modules.setdefault(_alias, _sys.modules[__name__])

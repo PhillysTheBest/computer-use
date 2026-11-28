@@ -140,8 +140,11 @@ def build_agent(start_url: str) -> Any:
 
 def clamp_words(text: str, n: int = MAX_WORDS) -> str:
     words = text.replace("\n", " ").split()
-    out = " ".join(words[:n])
-    return out.rstrip(",;:") if len(words) > n else out
+    out = " ".join(words[:n]).rstrip(",;:")
+    # one trailing full stop reads badly in captions; keep URLs intact
+    if out.endswith(".") and not out.endswith("..") and "/" not in out.split()[-1]:
+        out = out[:-1]
+    return out
 
 
 _SAY = re.compile(r"^\s*(?:\*\*)?say(?:\*\*)?\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
@@ -169,6 +172,8 @@ def describe_tool(name: str, args: dict) -> str:
         return "Asking you to approve the review page"
     if n == "answer":
         return "Done, reporting what was filled"
+    if n == "load_skill":
+        return "Reading my form filling instructions"
     text = next((args[k] for k in ("text", "value", "content", "keys") if isinstance(args.get(k), str)), None)
     target = next((args[k] for k in ("element", "target", "label", "description", "selector") if isinstance(args.get(k), str)), None)
     if "type" in n or "write" in n or "fill" in n or "input" in n:
@@ -269,6 +274,35 @@ class EventMapper:
         return out
 
 
+def _field_names() -> dict[str, str]:
+    """Map label and name (lower-cased) -> form field name, from contracts/form-fields.json."""
+    try:
+        spec = json.loads(FORM_FIELDS_PATH.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    names: dict[str, str] = {}
+    for f in spec.get("fields", []):
+        names[f["name"].lower()] = f["name"]
+        label = f.get("label", "")
+        names[label.lower()] = f["name"]
+        names[label.split("(")[0].strip().lower()] = f["name"]  # "Skills (checkboxes: ...)" -> skills
+    return names
+
+
+def normalise_record(rec: dict, names: dict[str, str] | None = None) -> dict:
+    """Contract shape: field is the form name, blank records have value "" and source "blank"."""
+    names = _field_names() if names is None else names
+    field = str(rec.get("field", ""))
+    field = names.get(field.lower(), names.get(field.split("(")[0].strip().lower(), field))
+    status = str(rec.get("status", "blank")).lower()
+    if status not in ("filled", "asked", "blank"):
+        status = "blank"
+    value, source = str(rec.get("value", "")), str(rec.get("source", "blank"))
+    if status == "blank":
+        value, source = "", "blank"
+    return {"field": field, "value": value, "source": source, "status": status}
+
+
 def final_field_records(answer: Any) -> list[dict]:
     """Field records from the session's FillResult answer (dict, JSON string or model)."""
     if isinstance(answer, pydantic.BaseModel):
@@ -280,11 +314,8 @@ def final_field_records(answer: Any) -> list[dict]:
             return []
     if not isinstance(answer, dict):
         return []
-    recs = []
-    for r in answer.get("fields") or []:
-        if isinstance(r, dict) and isinstance(r.get("field"), str):
-            recs.append({"field": r["field"], "value": str(r.get("value", "")), "source": str(r.get("source", "blank")), "status": str(r.get("status", "blank"))})
-    return recs
+    names = _field_names()
+    return [normalise_record(r, names) for r in answer.get("fields") or [] if isinstance(r, dict) and isinstance(r.get("field"), str)]
 
 
 # ---------------------------------------------------------------- gate / verifier hooks
@@ -383,6 +414,8 @@ class FillerRun:
             self.handle = handle
             events.emit("status", state="running", session_id=handle.id)
             events.emit("live_view", url=self._live_view_url(handle))
+            # H takes ~25-30 s to boot the browser; tell the user something is happening.
+            events.emit("narration", text="Opening the application form", step=0)
             tail = threading.Thread(target=self._tail, args=(client, handle.id, mapper), daemon=True, name="filler-tail")
             tail.start()
             result = self._wait(handle)
@@ -411,7 +444,8 @@ class FillerRun:
 
     def _finish(self, status: str, error: Any, job_url: str) -> None:
         if self._cancelled or status == "interrupted":
-            events.emit("status", state="cancelled")
+            if events.STATE["state"] != "cancelled":
+                events.emit("status", state="cancelled")
             return
         if status not in ("completed", "idle"):
             events.emit("error", message=f"filler session {status}: {error or 'no detail'}")
@@ -437,6 +471,8 @@ class FillerRun:
                 batch = changes.new_events or []
                 for ev in batch:
                     for etype, fields in mapper.process(ev.model_dump(mode="json")):
+                        if self._cancelled and etype in ("status", "error"):
+                            continue  # the interrupted agent reports a generic error; the user cancelled
                         if etype == "status" and events.STATE["state"] in ("asking", "approving", "cancelled"):
                             continue  # gate/cancel own these states
                         events.emit(etype, **fields)

@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import StreamingResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
+from hai_agents.core.api_error import ApiError  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import events  # noqa: E402
@@ -42,6 +43,8 @@ def _steer(action) -> dict:
         action()
     except filler.NoRun as exc:
         raise HTTPException(409, str(exc))
+    except ApiError as exc:  # e.g. pause on a session that already settled
+        raise HTTPException(409, f"H API refused: {exc.status_code}")
     return {"ok": True, "state": events.STATE["state"]}
 
 

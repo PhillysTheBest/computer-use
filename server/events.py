@@ -73,7 +73,7 @@ def reset_run(job_url: str | None = None) -> None:
 def subscribe(replay: bool = True) -> queue.Queue:
     q: queue.Queue = queue.Queue()
     with _lock:
-        if replay:
+        if replay and _history:
             for ev in _history:
                 q.put(ev)
         else:
@@ -97,3 +97,11 @@ def sse_lines(q: queue.Queue, keepalive_s: float = 15.0) -> Iterator[str]:
             yield ": keepalive\n\n"
             continue
         yield f"data: {json.dumps(event, default=str)}\n\n"
+
+
+# One module object whether imported as `events` (server/ on sys.path) or `server.events`
+# (repo root on sys.path, as gate.py and verifier.py do); otherwise STATE/subscribers split.
+import sys as _sys  # noqa: E402
+
+for _alias in ("events", "server.events"):
+    _sys.modules.setdefault(_alias, _sys.modules[__name__])

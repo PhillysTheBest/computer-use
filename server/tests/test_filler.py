@@ -55,6 +55,11 @@ def test_say_line_wins_and_names_a_fact_field():
     assert out[1] == ("field", {"field": "job_title", "value": "Backend Intern", "source": "f4", "status": "filled"})
 
 
+def test_trailing_full_stop_is_dropped_but_urls_kept():
+    assert filler.clamp_words("Typing phone from f3.") == "Typing phone from f3"
+    assert filler.clamp_words("The page is at https://example.com/.") == "The page is at https://example.com/."
+
+
 def test_narration_is_at_most_12_words():
     mapper = filler.EventMapper(FACTS)
     out = mapper.process(policy(content="Say: " + " ".join(f"w{i}" for i in range(30))))
@@ -74,7 +79,7 @@ def test_repeated_intent_is_not_re_emitted_but_step_counts():
 def test_reasoning_first_sentence_is_last_resort():
     mapper = filler.EventMapper(FACTS)
     out = mapper.process(policy(reasoning="I need to scroll down to find the date. Then pick it."))
-    assert out == [("narration", {"text": "I need to scroll down to find the date.", "step": 1})]
+    assert out == [("narration", {"text": "I need to scroll down to find the date", "step": 1})]
 
 
 def test_tool_request_fallback_when_no_text():
@@ -103,6 +108,18 @@ def test_final_field_records_from_answer():
     recs = filler.final_field_records(json.dumps({"reached_review": True, "submitted": False, "fields": [{"field": "email", "value": "alex.rivera@example.test", "source": "f2", "status": "filled"}]}))
     assert recs == [{"field": "email", "value": "alex.rivera@example.test", "source": "f2", "status": "filled"}]
     assert filler.final_field_records(None) == []
+
+
+def test_final_records_use_form_names_and_empty_blanks():
+    # shape seen in live run f3be3aec: labels instead of names, prose in blank values
+    recs = filler.final_field_records({"fields": [
+        {"field": "Full name", "value": "Alex Rivera", "source": "f1", "status": "filled"},
+        {"field": "Skills", "value": "Python, SQL", "source": "f6", "status": "filled"},
+        {"field": "Right to work in the UK", "value": "(left blank - not claimed)", "source": "blank", "status": "blank"},
+        {"field": "Cover note (optional)", "value": "(left blank)", "source": "blank", "status": "blank"},
+    ]})
+    assert [r["field"] for r in recs] == ["full_name", "skills", "right_to_work", "cover_note"]
+    assert recs[2] == {"field": "right_to_work", "value": "", "source": "blank", "status": "blank"}
 
 
 def test_task_never_lists_not_claimed_as_facts():
@@ -180,7 +197,7 @@ def run(monkeypatch):
     events.unsubscribe(q)
 
 
-def drain(q, until_type=None, until_state=None, timeout=3.0):
+def drain(q, until_type=None, until_state=None, timeout=3.0, until_text=None):
     got, end = [], time.time() + timeout
     while time.time() < end:
         try:
@@ -188,7 +205,7 @@ def drain(q, until_type=None, until_state=None, timeout=3.0):
         except Exception:
             continue
         got.append(ev)
-        if until_type and ev["type"] == until_type:
+        if until_type and ev["type"] == until_type and (until_text is None or ev.get("text") == until_text):
             break
         if until_state and ev["type"] == "status" and ev.get("state") == until_state:
             break
@@ -198,9 +215,11 @@ def drain(q, until_type=None, until_state=None, timeout=3.0):
 def test_run_emits_live_view_and_narration_then_409_then_cancel(run):
     r, handle, client, q = run
     r.start()
-    got = drain(q, until_type="narration")
+    got = drain(q, until_type="narration", until_text="Typing full name from f1")
     types = [e["type"] for e in got]
     assert "live_view" in types and types[-1] == "narration"
+    boot = [e for e in got if e["type"] == "narration" and e["step"] == 0]
+    assert boot and boot[0]["text"] == "Opening the application form"
     assert got[-1]["text"] == "Typing full name from f1" and "ts" in got[-1]
     assert events.STATE["job_url"] == "https://tunnel.test/form/index.html"
     assert events.STATE["fields"]["full_name"]["source"] == "f1"
@@ -224,7 +243,7 @@ def test_run_emits_live_view_and_narration_then_409_then_cancel(run):
 def test_idle_finish_cancels_session_and_reports_done(run):
     r, handle, client, q = run
     r.start()
-    drain(q, until_type="narration")
+    drain(q, until_type="narration", until_text="Typing full name from f1")
     handle.done.set()  # session settles idle without approval
     drain(q, until_state="done")
     r._thread.join(3)
@@ -242,3 +261,11 @@ def test_start_requires_public_base_url(monkeypatch):
     monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
     with pytest.raises(ValueError):
         filler.FillerRun(client_factory=lambda: None).start()
+
+
+def test_events_is_one_module_under_both_import_names():
+    sys.path.insert(0, str(SERVER.parent))
+    import importlib
+
+    pkg_events = importlib.import_module("server.events")
+    assert pkg_events is events and pkg_events.STATE is events.STATE
