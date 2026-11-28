@@ -39,6 +39,7 @@ Contract: contracts/api.md and contracts/tools.json.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import logging
 import secrets
@@ -95,7 +96,6 @@ class _Pending:
 @dataclass
 class _Gate:
     lock: threading.Lock = field(default_factory=threading.Lock)
-    counter: int = 0
     calls: dict = field(default_factory=dict)  # call_id -> _Pending
     by_key: dict = field(default_factory=dict)  # idempotency key -> call_id
     answers: dict = field(default_factory=dict)  # idempotency key -> answered ask_user result
@@ -106,8 +106,12 @@ class _Gate:
     submission: Optional[dict] = None
 
     def next_id(self, prefix: str) -> str:
-        self.counter += 1
-        return f"{prefix}-{self.counter}"
+        # Unique across reset(): the web UI drops a question/approval whose call_id it already showed,
+        # so a new run restarting at ask-1 would never show its question after a timeout or Esc.
+        return f"{prefix}-{next(_CALL_IDS)}"
+
+
+_CALL_IDS = itertools.count(1)  # module-level so reset() does not restart it
 
 
 GATE = _Gate()
