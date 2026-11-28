@@ -234,11 +234,11 @@ function displayFields(fields) {
   const list = byId("approval-fields")
   list.replaceChildren()
   for (const field of fields) {
-    const label = document.createElement("dt")
-    label.textContent = field.field
+    const name = document.createElement("dt")
+    name.textContent = label(String(field.field ?? ""))
     const value = document.createElement("dd")
     value.textContent = field.value || "Left blank"
-    list.append(label, value)
+    list.append(name, value)
   }
 }
 
