@@ -33,8 +33,28 @@ from pydantic import BaseModel, Field
 router = APIRouter()
 _latest = None
 _contract = Path(__file__).resolve().parents[1] / "contracts/form-fields.json"
-_labels = {f["label"]: f["name"] for f in json.loads(_contract.read_text())["fields"]}
+_form_fields = json.loads(_contract.read_text())["fields"]
+_labels = {f["label"]: f["name"] for f in _form_fields}
 _labels["Skills"] = "skills"
+_field_labels = {f["name"]: f["label"] for f in _form_fields}
+_facts = json.loads((_contract.parent / "facts.json").read_text(encoding="utf-8-sig"))
+
+
+def _source_text(field, value, source):
+    """Provenance for one receipt row: the CV line of its fact, and anything this field's label
+    asks for that the CV does not claim (Nori's "not claimed"). None when there is nothing to add."""
+    label = _field_labels.get(field, field).casefold()
+    typed = str(value).casefold()
+    unclaimed = [item for item in _facts.get("not_claimed", [])
+                 if item.casefold() in label and item.casefold() not in typed]
+    if source == "user":
+        return "told by you · not in your CV"
+    if source == "blank":
+        return "not claimed in your CV" if unclaimed else None
+    fact = next((f for f in _facts.get("facts", []) if f.get("id") == source), None)
+    parts = [fact["source"]] if fact and fact.get("source") else []
+    parts += [f"{item} not claimed" for item in unclaimed]
+    return " · ".join(parts) or None
 
 
 class ObservedField(BaseModel):
@@ -134,6 +154,9 @@ def build_receipt(job_url, records, observed, session, replay, filler_session, f
         expected = "Left blank" if value == "" else value
         checked = len(values) == 1 and _norm(key, values[0]) == _norm(key, expected)
         row = dict(field=field, value=value, source=source, checked=checked)
+        note = _source_text(field, value, source)
+        if note:
+            row["source_text"] = note
         if not checked:
             row["seen_value"] = values[0] if len(values) == 1 else None
         fields.append(row)

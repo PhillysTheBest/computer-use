@@ -12,8 +12,9 @@
 }
 
 function describeSource(field) {
-  if (field.source === "user") return "Told by you"
-  if (field.source === "blank") return "Left blank"
+  const note = field.source_text ? ` · ${field.source_text.replace(/^told by you · ?/, "")}` : ""
+  if (field.source === "user") return `Told by you${note}`.replace(/ · $/, "")
+  if (field.source === "blank") return `Left blank${note}`
   return field.source_text ? `${field.source} · ${field.source_text}` : field.source
 }
 

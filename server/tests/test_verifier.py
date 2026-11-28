@@ -159,6 +159,29 @@ def test_submission_reference_reads_gate(monkeypatch):
     assert verifier._submission_reference() == "VA-XYZ123"
 
 
+def test_rows_carry_cv_line_and_not_claimed_provenance():
+    observed = verifier.VerifierResult(reference="VA-DEMO01", fields=[{"field": "Job title", "value": "Backend Intern"}])
+    records = [dict(field="job_title", value="Backend Intern", source="f4"),
+               dict(field="skills", value="Python, SQL", source="f6"),
+               dict(field="right_to_work", value="Yes", source="user"),
+               dict(field="cover_note", value="", source="blank"),
+               dict(field="phone", value="", source="blank")]
+    rows = verifier.build_receipt("demo", records, observed, "v", "r", "f", "fr")["fields"]
+    notes = {row["field"]: row.get("source_text") for row in rows}
+    assert notes == {"job_title": "cv:line 6",
+                     "skills": "cv:line 10 · Kubernetes not claimed",
+                     "right_to_work": "told by you · not in your CV",
+                     "cover_note": "not claimed in your CV",
+                     "phone": None}
+    validate(verifier.build_receipt("demo", records, observed, "v", "r", "f", "fr"), SCHEMA)
+
+
+def test_typing_a_not_claimed_item_drops_the_not_claimed_note():
+    observed = verifier.VerifierResult(reference="VA-DEMO01", fields=[{"field": "Job title", "value": "Backend Intern"}])
+    rows = verifier.build_receipt("demo", [dict(field="skills", value="Python, Kubernetes", source="f6")],
+                                  observed, "v", "r", "f", "fr")["fields"]
+    assert rows[0]["source_text"] == "cv:line 10"
+
 class FakeHandle:
     def __init__(self):
         self.cancels = 0
