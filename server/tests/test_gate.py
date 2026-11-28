@@ -70,6 +70,7 @@ def test_approval_matching_page_allows_submit_then_next_change_blocks(client, ev
     assert client.get("/api/submit-allowed").json()["allowed"] is False
     call, result = approve(client, events)
     assert call["fingerprint"] == fingerprint(REVIEW, FIELDS)
+    assert gate.STATE["page_state"] == {"url": REVIEW, "fields": FIELDS}
     assert result == {"approved": True, "reason": "approved by the user"}
     assert client.get("/api/submit-allowed").json()["allowed"] is True
     changed = {**FIELDS, "job_title": "Backend intern (changed)"}

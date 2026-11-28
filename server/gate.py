@@ -288,6 +288,7 @@ def post_page_state(body: PageStateBody) -> dict:
             GATE.review_state = state
         if GATE.grant is not None and GATE.grant["fingerprint"] != state["fingerprint"]:
             GATE.grant = None  # any change after approval voids it
+    STATE["page_state"] = {"url": path, "fields": fields}  # binding STATE shape (board #7239797139)
     return {"fingerprint": state["fingerprint"]}
 
 
