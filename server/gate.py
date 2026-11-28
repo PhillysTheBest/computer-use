@@ -28,6 +28,7 @@ import logging
 import secrets
 import string
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -100,6 +101,17 @@ def _set_state(state: str) -> None:
     emit("status", state=state, session_id=STATE.get("session_id"))
 
 
+def _wait(event: threading.Event, timeout: float) -> bool:
+    """Wait for `event`, but give up early when the run is cancelled (P1 sets STATE['cancelled'] on Esc)."""
+    end = time.monotonic() + timeout
+    while not event.is_set():
+        left = end - time.monotonic()
+        if left <= 0 or STATE.get("cancelled"):
+            return event.is_set()
+        event.wait(min(0.25, left))
+    return True
+
+
 def _key(tool: str, args: dict) -> str:
     raw = json.dumps({"tool": tool, "args": args}, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -140,7 +152,7 @@ def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> 
     if is_new:
         emit("question", call_id=pending.call_id, field=field, question=question)
         _set_state("asking")
-    if not pending.done.wait(timeout):
+    if not _wait(pending.done, timeout):
         with GATE.lock:
             if not pending.done.is_set():
                 pending.result = {"answer": ""}
@@ -157,7 +169,7 @@ def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_
     key = _key("request_approval", {"summary": summary, "fields": fields})
     pending, is_new = _open_call("approve", key)
     if not is_new:
-        pending.final.wait(timeout)
+        _wait(pending.final, timeout)
         return pending.result if pending.final.is_set() else {"approved": False, "reason": "timed out"}
 
     with GATE.lock:
@@ -167,12 +179,13 @@ def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_
     emit("approval", call_id=pending.call_id, summary=summary, fields=fields, fingerprint=asked_fp)
     _set_state("approving")
 
-    decided = pending.done.wait(timeout)
+    decided = _wait(pending.done, timeout)
     with GATE.lock:
         decision = pending.result if decided else None
         current = GATE.page_state["fingerprint"] if GATE.page_state else ""
         if decision is None:
-            result = {"approved": False, "reason": "timed out waiting for the user"}
+            reason = "run cancelled" if STATE.get("cancelled") else "timed out waiting for the user"
+            result = {"approved": False, "reason": reason}
         elif not decision.get("approved"):
             result = {"approved": False, "reason": "rejected by the user"}
         elif not asked_fp:

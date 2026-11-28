@@ -142,3 +142,11 @@ def test_build_gate_tools_names():
     pytest.importorskip("hai_agents")
     names = [t.name for t in gate.build_gate_tools()]
     assert names == ["ask_user", "request_approval"]
+
+
+def test_cancel_stops_waiting(events):
+    gate.STATE["cancelled"] = True
+    t0 = time.time()
+    assert gate.ask_user_impl("salary", "Expected salary?", timeout=30) == {"answer": ""}
+    assert gate.request_approval_impl("x", [], timeout=30) == {"approved": False, "reason": "run cancelled"}
+    assert time.time() - t0 < 2
