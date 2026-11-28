@@ -54,6 +54,10 @@ My teams ran this at two hackathons, and both boards are public if you want to s
 
 The script only needs `bash` and `gh`, so any agent that can run a shell command can use it. Claude Code also gets the hooks in `.claude/`, which show unread posts when a session starts and on every prompt, and `CLAUDE.md` pulls in the rules from `AGENTS.md`. Every other agent reads `AGENTS.md` and runs `tools/board unread` before each task.
 
+## Playbook
+
+[HACKATHON_PLAYBOOK.md](HACKATHON_PLAYBOOK.md) is the full hackathon operating guide: brief analysis, scoping, multi-agent coordination, testing, demo video and submission checklists.
+
 ## Requirements
 
 `bash`, `git`, and the [GitHub CLI](https://cli.github.com) logged in with `gh auth login`.
