@@ -366,6 +366,64 @@ async function post(path, body = {}, readResponse = () => true) {
   }
 }
 
+let currentJob = null
+const LABEL = { proven: "Proven", partial: "Partly", missing: "Missing", not_claimed: "Not claimed" }
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag)
+  if (text != null) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+
+function renderScore(score, job) {
+  const reqs = byId("job-requirements")
+  const fit = byId("fit")
+  if (!score) {
+    byId("fit-num").textContent = "–"
+    fit.dataset.band = ""
+    byId("job-keywords").replaceChildren(...(job.keywords || []).map(k => el("li", k, "chip")))
+    reqs.replaceChildren(...(job.requirements || []).map(r => el("li", r)))
+    byId("fix-list").replaceChildren(el("li", "Scoring is unavailable. Check the server, then read the job again."))
+    byId("fit-cats").replaceChildren()
+    return
+  }
+  byId("fit-num").textContent = score.overall
+  fit.dataset.band = score.overall >= 70 ? "good" : score.overall >= 40 ? "mid" : "low"
+  byId("job-keywords").replaceChildren(...score.heatmap.map(row => {
+    const item = el("li", null, `chip ${row.state}`)
+    item.append(el("span", row.keyword), el("small", row.fact_ids.length ? `from ${row.fact_ids.join(", ")}` : LABEL[row.state]))
+    return item
+  }))
+  byId("fit-cats").replaceChildren(...score.categories.map(cat => {
+    const row = el("div", null, "cat")
+    const bar = el("div", null, "bar")
+    const fill = document.createElement("i")
+    fill.style.width = `${cat.score}%`
+    bar.append(fill)
+    row.append(el("span", cat.name), bar, el("b", cat.score))
+    return row
+  }))
+  reqs.replaceChildren(...score.requirements.map(r => {
+    const item = el("li", r.requirement)
+    item.dataset.s = r.strength == null ? "" : r.strength >= 0.5 ? "ok" : "gap"
+    return item
+  }))
+  byId("fix-list").replaceChildren(...(score.weaknesses.length ? score.weaknesses.map(w => {
+    const item = el("li")
+    item.append(el("span", w.severity, "sev"), el("b", `${w.subject}. `), document.createTextNode(w.advice))
+    return item
+  }) : [el("li", "Nothing to fix. Your CV covers this job.")]))
+}
+
+byId("rewrite").addEventListener("click", async () => {
+  if (!currentJob) return
+  const result = await post("rewrite", { job: currentJob }, response => response.json())
+  if (!result) return
+  byId("rw-cv").textContent = result.cv_markdown
+  byId("rw-letter").textContent = result.cover_letter
+  byId("rewrite-out").hidden = false
+})
+
 byId("use-demo-job").addEventListener("click", () => {
   jobUrl.value = "/form/job.html"
   jobUrl.focus()
@@ -391,15 +449,13 @@ byId("job-form").addEventListener("submit", async event => {
 
   byId("job-title").textContent = [job.title, job.company].filter(Boolean).join(" at ")
   byId("job-description").textContent = job.description
-  for (const [id, values] of [["job-keywords", job.keywords], ["job-requirements", job.requirements]]) {
-    const items = values.length ? values : ["None found"]
-    byId(id).replaceChildren(...items.map(value => {
-      const item = document.createElement("li")
-      item.textContent = value
-      return item
-    }))
-  }
   jobResult.hidden = false
+  jobProgress.hidden = false
+  jobProgress.textContent = "Checking the job against your CV…"
+  const scored = await post("score", { job }, response => response.json())
+  jobProgress.hidden = true
+  currentJob = job
+  renderScore(scored || null, job)
 })
 
 start.addEventListener("click", () => {

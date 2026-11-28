@@ -41,12 +41,44 @@
       </form>
       <p id="job-progress" role="status" hidden></p>
       <div id="job-result" hidden>
-        <h3 id="job-title"></h3>
-        <p id="job-description"></p>
-        <h4>Keywords</h4>
-        <ul id="job-keywords"></ul>
-        <h4>Requirements</h4>
-        <ul id="job-requirements"></ul>
+        <div class="job-head">
+          <div>
+            <p class="eyebrow">Step 1 · The job</p>
+            <h3 id="job-title"></h3>
+            <p id="job-description"></p>
+          </div>
+          <div class="fit" id="fit" role="group" aria-labelledby="fit-label">
+            <span class="fit-num" id="fit-num">–</span>
+            <span id="fit-label">CV fit out of 100</span>
+          </div>
+        </div>
+
+        <div class="job-grid">
+          <div>
+            <p class="eyebrow">Step 2 · Skills the job asks for, checked against your CV</p>
+            <ul id="job-keywords" class="heat"></ul>
+            <p class="legend muted">
+              <span class="chip proven">Proven</span> in your CV ·
+              <span class="chip partial">Partly</span> ·
+              <span class="chip missing">Missing</span> ·
+              <span class="chip not_claimed">Not claimed</span> you chose not to claim it
+            </p>
+            <div id="fit-cats" class="cats"></div>
+            <h4>Requirements</h4>
+            <ul id="job-requirements" class="reqs"></ul>
+          </div>
+          <div class="fixes" aria-labelledby="fixes-heading">
+            <p class="eyebrow">Step 3 · Fix before you upload</p>
+            <h4 id="fixes-heading">Suggested fixes</h4>
+            <ol id="fix-list"></ol>
+            <button type="button" id="rewrite" class="secondary">Rewrite my CV and cover letter</button>
+            <p class="muted">Only facts your CV proves are written. Anything missing stays out.</p>
+            <div id="rewrite-out" hidden>
+              <details open><summary>Tailored CV</summary><pre id="rw-cv"></pre></details>
+              <details><summary>Cover letter</summary><pre id="rw-letter"></pre></details>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 

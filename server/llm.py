@@ -9,6 +9,7 @@ demo never depends on an LLM key. Writing only: browser actions always go throug
 Only demo CV text may be sent here. Keys are never logged.
 """
 import os
+import re
 
 import httpx
 
@@ -18,6 +19,11 @@ _OPENAI_COMPAT = [
     ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "GROQ_MODEL"),
 ]
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+
+
+def _strip_think(text):
+    """Qwen3 and other reasoning models may prefix <think>...</think>; callers want the answer only."""
+    return re.sub(r"<think>.*?</think>\s*", "", text, flags=re.S).strip()
 
 
 class LLMUnavailable(RuntimeError):
@@ -57,7 +63,7 @@ def complete(prompt: str, max_tokens: int = 1200, timeout: float = 60.0, system:
             resp = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"},
                               json=payload, timeout=timeout)
             resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"]
+            return _strip_think(resp.json()["choices"][0]["message"]["content"])
     key = os.getenv("ANTHROPIC_API_KEY")
     if not key:
         raise LLMUnavailable("no XAI_API_KEY, GROQ_API_KEY or ANTHROPIC_API_KEY set")
