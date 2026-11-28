@@ -30,8 +30,8 @@ def _has_term(text, term):
 
 
 def _surname(facts):
-    name = (facts.get("candidate") or "Candidate").strip()
-    return (name.split()[-1] if name else "Candidate")
+    name = (facts.get("candidate") or "").strip()
+    return name.split()[-1] if name else "Candidate"
 
 
 def match_keywords(facts, keywords):
@@ -82,7 +82,8 @@ def _deterministic_cv(facts, matched, year):
         lines += ["", "## Availability", f["text"] + " " + _cite(facts, [f["id"]], year)]
     srcs = sorted({f["source"] for f in facts["facts"]})
     lines += ["", "## References (Harvard)"]
-    lines += [f"- {_surname(facts)}, {name.split()[0][0]}. ({year}) *Curriculum vitae*, {s}." for s in srcs]
+    initial = (name.split() or ["C"])[0][0]
+    lines += [f"- {_surname(facts)}, {initial}. ({year}) *Curriculum vitae*, {s}." for s in srcs]
     return "\n".join(lines), gaps
 
 
@@ -100,9 +101,30 @@ def _deterministic_letter(facts, job, matched, year):
     return para
 
 
-def _violates(text, facts, unproven):
+def _violates(text, facts, unproven, job=None):
+    """Banned terms the text claims. The job's own title and company are removed first: naming the
+    role you apply for ("the Kubernetes Platform Engineer role") is not claiming the skill."""
+    for name in ((job or {}).get("title"), (job or {}).get("company")):
+        if name:
+            text = re.sub(re.escape(name), " ", text, flags=re.IGNORECASE)
     banned = list(facts.get("not_claimed", [])) + list(unproven)
     return [b for b in banned if _has_term(text, b)]
+
+
+def _invented_numbers(text, facts, year):
+    """Numbers in an LLM draft that no fact contains (e.g. 'cut latency by 40%', 'a team of 5').
+
+    XYZ bullets invite metrics, and the CV has none, so any new number is an invented claim.
+    """
+    allowed = {str(year)}
+    for f in facts["facts"]:
+        for key in ("id", "text", "value", "source"):
+            allowed.update(re.findall(r"\d+", str(f.get(key, ""))))
+    return sorted(set(re.findall(r"\d+", text)) - allowed)
+
+
+def _llm_ok(text, facts, unproven, job, year):
+    return not _violates(text, facts, unproven, job) and not _invented_numbers(text, facts, year)
 
 
 def _llm_draft(facts, job, matched, unproven, deterministic_cv, deterministic_letter):
@@ -128,9 +150,9 @@ def tailor(facts, job, use_llm=True, year=None):
     if use_llm and _llm.available():
         try:
             llm_cv, llm_letter = _llm_draft(facts, job, matched, unproven, cv, letter)
-            if not _violates(llm_cv, facts, unproven):
+            if _llm_ok(llm_cv, facts, unproven, job, year):
                 cv, used_llm = llm_cv, True
-            if not _violates(llm_letter, facts, unproven):
+            if _llm_ok(llm_letter, facts, unproven, job, year):
                 letter, used_llm = llm_letter, True
         except Exception:
             pass  # keep the deterministic text
