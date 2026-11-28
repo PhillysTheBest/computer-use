@@ -65,11 +65,14 @@ def requirement_row(req, rows_by_kw):
 
 
 def evidence_quality(facts):
-    """Share of role facts that carry a number (the Y in Google's XYZ). Zero roles scores 0."""
+    """Share of roles backed by a measured achievement (the Y in Google's XYZ). No roles scores 0."""
     roles = [f for f in facts["facts"] if f.get("kind") == "role"]
     if not roles:
         return 0.0, []
-    gaps = [f["id"] for f in roles if not _NUMBER.search(re.sub(r"\b(19|20)\d\d\b", "", f.get("text", "")))]
+    def measured(role):
+        own = [role] + [f for f in facts["facts"] if f.get("kind") == "achievement" and f.get("of") == role["id"]]
+        return any(_NUMBER.search(re.sub(r"(19|20)\d\d", "", f.get("text", ""))) for f in own[1:] or own[:0])
+    gaps = [r["id"] for r in roles if not measured(r)]
     return round(1 - len(gaps) / len(roles), 2), gaps
 
 
@@ -165,12 +168,7 @@ class ScoreRequest(BaseModel):
 
 
 def _facts():
-    import json
-    try:
-        from hai_client import REPO_ROOT
-    except ImportError:
-        from server.hai_client import REPO_ROOT
-    return json.loads((REPO_ROOT / "contracts" / "facts.json").read_text(encoding="utf-8-sig"))
+    return _tailor.load_facts()
 
 
 def _job(req):
