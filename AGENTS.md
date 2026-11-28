@@ -65,4 +65,5 @@ Full details in `docs/event-brief.md` and `docs/judging-criteria.md`.
 - Theme: agents that improve the customer experience. Build on the **H Agents API** (not the Models API). Docs: hub.hcompany.ai/agents-api. Keys and credits: platform.hcompany.ai.
 - Scoring: 25% use of computer use, 25% technical execution and reliability, 20% usefulness, 15% originality, 10% UX and user control, 5% demo. Make the computer-use flow real, reliable and user-controllable.
 - Default limit is 3 parallel agent sessions per account; ask an H mentor or Discord (with the org ID) for more. Ask about credits if low.
+- H API: base URL `https://agp.eu.hcompany.ai/api/v2` (US: `agp.hcompany.ai`), Bearer auth, key in `HAI_API_KEY`. SDK `hai-agents` (Python: `from hai_agents import Client`; npm: `hai-agents`), CLI `holo`. Start from the pre-built agent `h/web-surfer-flash`; read `latest_answer` once a session is in a terminal status. Test a key cheaply with `GET /sessions/quota`. Docs index: https://hub.hcompany.ai/llms.txt. The cloud sandbox blocks hcompany.ai hosts.
 - API keys go in `.env` (gitignored), never in git or on the board.
