@@ -1,11 +1,27 @@
 # Portions adapted from hcompai/computer-use-agents-demos
-# (examples/counterfeit_detection/local_tools.py, build_record_tool), MIT License,
-# Copyright (c) 2026 H Company. Permission is hereby granted, free of charge, to any person
-# obtaining a copy of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, subject to
-# the above copyright notice and this permission notice being included in all copies or
-# substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+# (examples/counterfeit_detection/local_tools.py, build_record_tool).
+#
+# MIT License
+#
+# Copyright (c) 2026 H Company
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
 """Human gate: ask_user, request_approval, page-state fingerprint, tamper switch, submission.
 
 The two tools run in OUR process, not in the agent's cloud browser: the SDK polling loop calls them
@@ -27,31 +43,38 @@ import json
 import logging
 import secrets
 import string
+import sys
 import threading
 import time
+import types
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-try:  # P1 owns server/events.py; fall back to a local stub until it lands on main.
-    from server.events import STATE, emit  # type: ignore
-except ImportError:  # pragma: no cover - exercised only before events.py exists
-    try:
-        from events import STATE, emit  # type: ignore
-    except ImportError:
-        STATE: dict = {}
-
-        def emit(type: str, **fields: Any) -> None:  # noqa: A002 - name fixed by the contract
-            logging.getLogger(__name__).info("event %s %s", type, fields)
+# Import P1's events module the same way main.py and verifier.py do (bare `import events` with
+# server/ on sys.path), so the gate's events reach the same STATE and SSE subscribers.
+_SERVER_DIR = str(Path(__file__).resolve().parent)
+if _SERVER_DIR not in sys.path:
+    sys.path.insert(0, _SERVER_DIR)
 
 try:
-    from server.fingerprint import fingerprint, url_path
-except ImportError:  # running with server/ itself on sys.path
-    from fingerprint import fingerprint, url_path  # type: ignore
+    import events  # P1 owns server/events.py
+except ModuleNotFoundError as exc:  # only when events.py itself is absent; its own errors still raise
+    if exc.name != "events":
+        raise
+    logging.getLogger(__name__).warning("server/events.py not found: gate events go to the log only")
+    events = types.ModuleType("events")
+    events.STATE = {}
+    events.emit = lambda type, **fields: logging.getLogger("events").info("event %s %s", type, fields)
+    sys.modules["events"] = events
+
+from events import STATE, emit  # noqa: E402 - STATE is mutated in place by events.py, never rebound
+from fingerprint import fingerprint, url_path  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +114,19 @@ GATE = _Gate()
 
 
 def reset() -> None:
-    """Clear all gate state (new run, and between tests)."""
+    """Clear all gate state (new run, and between tests).
+
+    Any tool still blocked is released first (ask_user -> blank answer, request_approval -> not approved),
+    so it returns promptly instead of waiting out its timeout against a gate that no longer knows its call id.
+    """
     global GATE
+    old = GATE
+    with old.lock:
+        for pending in old.calls.values():
+            if not pending.done.is_set():
+                if pending.call_id.startswith("ask-"):
+                    pending.result = {"answer": ""}
+                pending.done.set()
     GATE = _Gate()
 
 
@@ -112,7 +146,13 @@ def _wait(event: threading.Event, timeout: float) -> bool:
     return True
 
 
+def _released(pending: "_Pending") -> bool:
+    """True when the run was cancelled or reset() dropped this call: the tool must not touch the status."""
+    return bool(STATE.get("cancelled")) or GATE.calls.get(pending.call_id) is not pending
+
+
 def _key(tool: str, args: dict) -> str:
+    args = {**args, "_session": STATE.get("session_id")}  # never reuse a call across runs
     raw = json.dumps({"tool": tool, "args": args}, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
@@ -152,15 +192,17 @@ def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> 
     if is_new:
         emit("question", call_id=pending.call_id, field=field, question=question)
         _set_state("asking")
-    if not _wait(pending.done, timeout):
-        with GATE.lock:
-            if not pending.done.is_set():
-                pending.result = {"answer": ""}
-                pending.done.set()
-                logger.info("ask_user %s timed out; leaving %s blank", pending.call_id, field)
-    if is_new:
-        with GATE.lock:
+    answered = _wait(pending.done, timeout)
+    with GATE.lock:
+        if not pending.done.is_set() or pending.result is None:
+            pending.result = {"answer": ""}
+            pending.done.set()
+            logger.info("ask_user %s got no answer; leaving %s blank", pending.call_id, field)
+            answered = False
+        released = _released(pending)
+        if is_new and answered and not released:  # cache only a real answer from the human
             GATE.answers[key] = pending.result
+    if is_new and not released:
         _set_state("running")
     return pending.result
 
@@ -184,7 +226,12 @@ def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_
         decision = pending.result if decided else None
         current = GATE.page_state["fingerprint"] if GATE.page_state else ""
         if decision is None:
-            reason = "run cancelled" if STATE.get("cancelled") else "timed out waiting for the user"
+            if STATE.get("cancelled"):
+                reason = "run cancelled"
+            elif decided:
+                reason = "run reset"
+            else:
+                reason = "timed out waiting for the user"
             result = {"approved": False, "reason": reason}
         elif not decision.get("approved"):
             result = {"approved": False, "reason": "rejected by the user"}
@@ -198,8 +245,12 @@ def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_
         pending.result = result
         pending.done.set()
         pending.final.set()
-    emit("approval_result", approved=result["approved"], reason=result["reason"])
-    _set_state("submitting" if result["approved"] else "running")
+        released = _released(pending)
+        dropped = GATE.calls.get(pending.call_id) is not pending  # reset() started a new run
+    if not dropped:
+        emit("approval_result", approved=result["approved"], reason=result["reason"])
+    if not released:  # after Esc or reset() the filler owns the status, so do not flip it back
+        _set_state("submitting" if result["approved"] else "running")
     return result
 
 
@@ -321,14 +372,18 @@ def _new_reference() -> str:
 def post_submission(body: PageStateBody):
     with GATE.lock:
         allowed, reason = _approval_valid()
+        path = url_path(body.url)
+        fields = {k: "" if v is None else str(v) for k, v in body.fields.items()}
+        if allowed and fingerprint(path, fields) != GATE.grant["fingerprint"]:
+            allowed, reason = False, "submitted fields differ from the approved page"
         if not allowed:
             return JSONResponse({"allowed": False, "reason": reason}, status_code=403)
         GATE.grant["used"] = True  # single-use
         GATE.submission = {
             "reference": _new_reference(),
             "submitted_at": datetime.now(timezone.utc).isoformat(),
-            "url": url_path(body.url),
-            "fields": {k: "" if v is None else str(v) for k, v in body.fields.items()},
+            "url": path,
+            "fields": fields,
         }
         sub = GATE.submission
     return {"reference": sub["reference"], "submitted_at": sub["submitted_at"]}

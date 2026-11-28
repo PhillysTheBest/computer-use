@@ -150,3 +150,103 @@ def test_cancel_stops_waiting(events):
     assert gate.ask_user_impl("salary", "Expected salary?", timeout=30) == {"answer": ""}
     assert gate.request_approval_impl("x", [], timeout=30) == {"approved": False, "reason": "run cancelled"}
     assert time.time() - t0 < 2
+
+
+def test_gate_shares_the_bare_events_module():
+    # main.py and verifier.py do `import events`; the gate must use that same module, not a second copy
+    import events
+
+    assert sys.modules["events"] is events
+    assert gate.events is events
+
+
+def test_reset_releases_blocked_tools_and_new_run_asks_again(events):
+    t1, out1 = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
+    wait_for(events, "question")
+    t2, out2 = run_in_thread(gate.request_approval_impl, "x", [])
+    wait_for(events, "approval")
+    gate.reset()
+    t1.join(2)
+    t2.join(2)
+    assert out1["r"] == {"answer": ""}
+    assert out2["r"] == {"approved": False, "reason": "run reset"}
+    # the blank answer from the old run is not cached into the new one
+    events.clear()
+    t3, _ = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?", 0.3)
+    assert wait_for(events, "question")["field"] == "salary"
+    t3.join(2)
+
+
+def _statuses_after(events, idx):
+    return [e["state"] for e in events[idx:] if e["type"] == "status"]
+
+
+def test_cancel_during_ask_does_not_flip_state_back_to_running(events):
+    t, out = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
+    wait_for(events, "question")
+    gate.STATE["state"] = "cancelled"
+    mark = len(events)
+    gate.STATE["cancelled"] = True
+    t.join(2)
+    assert out["r"] == {"answer": ""}
+    assert gate.STATE["state"] == "cancelled"
+    assert "running" not in _statuses_after(events, mark)
+    # a cancelled ask is not cached: the next run asks again
+    gate.STATE["cancelled"] = False
+    t2, _ = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?", 0.3)
+    wait_for(events, "question", timeout=1)
+    assert [e["type"] for e in events].count("question") == 2
+    t2.join(2)
+
+
+def test_cancel_during_approval_does_not_flip_state_back_to_running(client, events):
+    client.post("/api/page-state", json={"url": REVIEW, "fields": FIELDS})
+    t, out = run_in_thread(gate.request_approval_impl, "3 fields", [])
+    wait_for(events, "approval")
+    gate.STATE["state"] = "cancelled"
+    mark = len(events)
+    gate.STATE["cancelled"] = True
+    t.join(2)
+    assert out["r"] == {"approved": False, "reason": "run cancelled"}
+    assert gate.STATE["state"] == "cancelled"
+    assert _statuses_after(events, mark) == []
+    assert wait_for(events, "approval_result")["approved"] is False
+
+
+def test_reset_released_calls_emit_nothing_into_the_new_run(events):
+    t1, _ = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
+    wait_for(events, "question")
+    t2, _ = run_in_thread(gate.request_approval_impl, "x", [])
+    wait_for(events, "approval")
+    mark = len(events)
+    gate.reset()
+    t1.join(2)
+    t2.join(2)
+    assert events[mark:] == []
+
+
+def test_ask_user_timeout_is_not_cached(events):
+    assert gate.ask_user_impl("salary", "Expected salary?", timeout=0.05) == {"answer": ""}
+    assert gate.ask_user_impl("salary", "Expected salary?", timeout=0.05) == {"answer": ""}
+    assert [e["type"] for e in events].count("question") == 2
+
+
+def test_new_session_asks_again(client, events):
+    gate.STATE["session_id"] = "s1"
+    t, out = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
+    q = wait_for(events, "question")
+    client.post("/api/answer", json={"call_id": q["call_id"], "answer": "40k"})
+    t.join(2)
+    gate.STATE["session_id"] = "s2"
+    t2, _ = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?", 0.3)
+    time.sleep(0.1)
+    assert [e["type"] for e in events].count("question") == 2
+    t2.join(2)
+
+
+def test_submission_rejects_fields_that_differ_from_the_approved_page(client, events):
+    approve(client, events)
+    r = client.post("/api/submission", json={"url": REVIEW, "fields": {**FIELDS, "job_title": "x"}})
+    assert r.status_code == 403
+    assert r.json()["reason"] == "submitted fields differ from the approved page"
+    assert client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS}).status_code == 200
