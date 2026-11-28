@@ -1,12 +1,13 @@
 """Verified Apply server: one process on http://localhost:8000 (contracts/api.md).
 
 Run from the repo root:  python -m uvicorn --app-dir server main:app --port 8000
-Serves web/ at /, testform/ at /form/, and the JSON API at /api/*.
+Serves web/ at / and /web/, testform/ at /form/, and the JSON API at /api/*.
 """
 
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import sys
 from pathlib import Path
 
@@ -23,6 +24,8 @@ import filler  # noqa: E402
 from hai_client import REPO_ROOT, load_dotenv  # noqa: E402
 
 load_dotenv()
+# Windows can map .mjs to text/plain, and browsers refuse module scripts served that way.
+mimetypes.add_type("text/javascript", ".mjs")
 
 app = FastAPI(title="Verified Apply")
 
@@ -103,4 +106,6 @@ async def stream() -> StreamingResponse:
 if (REPO_ROOT / "testform").is_dir():
     app.mount("/form", StaticFiles(directory=REPO_ROOT / "testform", html=True), name="form")
 if (REPO_ROOT / "web").is_dir():
+    # index.html asks for /web/style.css and /web/app.mjs (contracts/api.md).
+    app.mount("/web", StaticFiles(directory=REPO_ROOT / "web"), name="web-assets")
     app.mount("/", StaticFiles(directory=REPO_ROOT / "web", html=True), name="web")
