@@ -90,3 +90,16 @@ def test_harvard_uses_explicit_surname():
 
     facts = {"candidate": "Anthony Tan Yen Kun", "surname": "Tan", "facts": [], "not_claimed": []}
     assert tailor._surname(facts) == "Tan"
+
+
+def test_real_form_ask_user_does_not_block_and_is_listed(monkeypatch):
+    import gate
+
+    seen = []
+    monkeypatch.setattr(gate, "emit", lambda type, **f: seen.append((type, f)))
+    monkeypatch.setitem(events.STATE, "job_url", "https://example.test/careers/job/1")
+    out = gate.ask_user_impl("Right to work", "Do you have the right to work?")
+    assert out == {"answer": ""}
+    kind, f = seen[0]
+    assert kind == "field" and f["field"] == "Right to work" and f["status"] == "blank" and "right to work" in f["question"]
+    assert not any(k == "question" for k, _ in seen)
