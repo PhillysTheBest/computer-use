@@ -14,6 +14,8 @@ Every reference repo is cloned into `reference/` (gitignored). Read its licence 
 ## Code ported
 | Date | From (repo, file, function) | Into (our file) | Who |
 |---|---|---|---|
-| | | | |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/qa/shared.py` `build_reviewer_agent()` / `ReviewResult` | `server/verifier.py` (PR #28) | Young's Codex |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/_shared.py` `browser_env()` | `server/verifier.py` (PR #28) | Young's Codex |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/extract_anything/functions/_common.py` `run_extraction()` / `parse_answer()` | `server/verifier.py` (PR #28) | Young's Codex |
 
 Declare everything ported here in the submission text as well.
