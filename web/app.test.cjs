@@ -1,4 +1,4 @@
-﻿const assert = require("node:assert/strict")
+const assert = require("node:assert/strict")
 const { readFile } = require("node:fs/promises")
 const http = require("node:http")
 const path = require("node:path")
@@ -9,7 +9,8 @@ const assets = {
   "/": ["index.html", "text/html"],
   "/web/style.css": ["style.css", "text/css"],
   "/web/app.mjs": ["app.mjs", "text/javascript"],
-  "/web/narration.mjs": ["narration.mjs", "text/javascript"]
+  "/web/narration.mjs": ["narration.mjs", "text/javascript"],
+  "/web/receipt.mjs": ["receipt.mjs", "text/javascript"]
 }
 
 test("dashboard captions and speaks intents and sends controls to the contracted endpoints", async t => {
@@ -110,6 +111,30 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   await page.getByText("Filling the application").waitFor()
   await page.keyboard.press("Escape")
   await page.getByText("Run cancelled").waitFor()
+
+  const receipt = {
+    job_url: "https://example.test/form/index.html",
+    submitted: true,
+    confirmation_id: "VA-EC123A",
+    counts: { from_cv: 1, from_user: 1, blank: 1 },
+    fields: [
+      { field: "Job title", value: "Backend Intern", source: "f4", source_text: "cv:line 6", checked: true },
+      { field: "Right to work in the UK", value: "yes", source: "user", checked: false, seen_value: "" },
+      { field: "Cover note", value: "", source: "blank", checked: true }
+    ],
+    verifier_session: "verifier-demo",
+    replay_url: "https://example.test/application-replay",
+    verifier_replay_url: "https://example.test/verifier-replay",
+    checked_at: "2026-11-28T13:00:00Z"
+  }
+  emit("receipt", { receipt })
+  await page.getByRole("heading", { name: "Application receipt" }).waitFor()
+  assert.equal(await page.getByText("Demo application submitted · VA-EC123A").count(), 1)
+  assert.equal(await page.getByText("1 from CV, 1 from you, 1 blank").count(), 1)
+  assert.equal(await page.getByText("f4 · cv:line 6").count(), 1)
+  assert.equal(await page.getByText("Verifier saw a blank field").count(), 1)
+  assert.equal(await page.getByRole("link", { name: "Open verifier replay" }).getAttribute("href"), receipt.verifier_replay_url)
+  assert.equal(await page.getByRole("link", { name: "Open application replay" }).getAttribute("href"), receipt.replay_url)
 
   assert.deepEqual(posts, [
     ["/api/run", {}],

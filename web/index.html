@@ -53,6 +53,24 @@
         <ol id="log" role="log" aria-label="Agent activity"></ol>
       </section>
     </div>
+    <section id="receipt" aria-labelledby="receipt-heading" hidden>
+      <h2 id="receipt-heading">Application receipt</h2>
+      <p id="receipt-status"></p>
+      <p id="receipt-counts"></p>
+      <div class="receipt-scroll" tabindex="0" role="region" aria-label="Application field verification">
+        <table>
+          <thead>
+            <tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Source</th><th scope="col">Checked</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p>Checked <time id="receipt-time"></time></p>
+      <div class="receipt-links">
+        <a id="replay" target="_blank" rel="noopener noreferrer" hidden>Open application replay</a>
+        <a id="verifier-replay" target="_blank" rel="noopener noreferrer" hidden>Open verifier replay</a>
+      </div>
+    </section>
   </main>
 </body>
 </html>
