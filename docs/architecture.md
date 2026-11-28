@@ -37,6 +37,15 @@ One Python process (`server/`, FastAPI on :8000) serves the dashboard (`web/`), 
 4. The test form posts `page-state` on load and on every change. Approval snapshots the review page's fingerprint; Enter re-checks it. Submit calls `GET /api/submit-allowed`, then `POST /api/submission` (stored in memory, reference `VA-XXXXXX`).
 5. After the filler ends with an approval, `verifier.start_verifier` opens a second session on `/form/confirmation.html` (rendered from `GET /api/submission`), reads every value as text, and joins it with `STATE["fields"]` into the receipt (`contracts/schemas/receipt.schema.json`). `receipt` event, then `done`.
 
+## Trust boundaries and why each one is there
+
+- **Approval is bound to the screen.** The fingerprint covers the page path and every field value. Any later page-state change voids the approval, and the grant can be used once. `/api/submission` also refuses fields that differ from the approved page. The tamper switch on the review page demonstrates this live.
+- **The approval panel shows the page, not the agent.** The values shown come from the review page's own page-state, not from the agent's account of them (PR #40).
+- **Real forms are never submitted.** On a job-URL run (T14 stretch) no page-state arrives and `STATE["job_url"]` is not the test form, so `request_approval` always answers not approved and tells the agent to stop (PR #41, pending merge).
+- **Facts only.** The skill forbids typing anything in `not_claimed`. Every field record has a `source`: a fact id, `user` or `blank`. The receipt shows the CV line, or "not claimed" (PR #43, pending merge).
+- **A separate verifier.** The receipt's `checked` is true only if a second, read-only session read the same value. `submitted` is true only if the confirmation page shows the reference the gate stored.
+- **Cancel.** Esc sets `STATE["cancelled"]`, which releases any blocked gate tool at once, and cancels the H session. The verifier's session is interrupted too (PR #39).
+
 ## External dependencies and fallbacks
 | Dependency | Fallback |
 |---|---|
@@ -46,6 +55,12 @@ One Python process (`server/`, FastAPI on :8000) serves the dashboard (`web/`), 
 | ElevenLabs TTS | Browser speech synthesis. |
 | cloudflared quick tunnel | Restart the tunnel and set the new `PUBLIC_BASE_URL`; the fingerprint uses the path only, so the host does not matter. |
 | Live demo | Recorded backup run plus the public replay link. |
+
+## Known limitations (14:30)
+
+- Esc very early in a run (before the cloud browser has booted) can leave the H session running. Found by #19 QA (session d7ce4b83). Fix in PR #54 (P1), pending merge.
+- State lives in memory and holds one run at a time. A server restart loses the latest submission and receipt.
+- The job-URL stretch fills a real form but stops before submit and skips the receipt.
 
 ## Decisions
 Cross-cutting decisions live in `docs/decisions/`. Contracts (`contracts/`) are changed only by the lead.
