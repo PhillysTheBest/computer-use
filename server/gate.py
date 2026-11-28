@@ -174,6 +174,12 @@ def _open_call(prefix: str, key: str) -> tuple[_Pending, bool]:
 
 
 def _approval_valid() -> tuple[bool, str]:
+    """Callers hold GATE.lock, so this check and the submission that follows are one atomic step."""
+    if STATE.get("cancelled"):
+        # Esc after Enter: H can still run a step or two after cancel, so the grant must die here,
+        # not when the provider confirms. It never comes back; a new run starts with a fresh gate.
+        GATE.grant = None
+        return False, "run cancelled"
     grant, state = GATE.grant, GATE.page_state
     if grant is None:
         return False, "not approved"
