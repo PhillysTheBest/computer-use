@@ -81,3 +81,7 @@ def test_api_score_without_job_is_404_and_empty_job_400(monkeypatch):
     c = _client()
     assert c.post("/api/score", json={}).status_code == 404
     assert c.post("/api/score", json={"job": {"title": "x"}}).status_code == 400
+
+
+def test_llm_strips_qwen_think_block():
+    assert llm._strip_think("<think>\nplanning\n</think>\nHello") == "Hello"
