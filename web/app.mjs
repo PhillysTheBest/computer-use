@@ -1,4 +1,5 @@
-﻿import { createNarrator } from "./narration.mjs"
+import { createNarrator } from "./narration.mjs"
+import { showReceipt } from "./receipt.mjs"
 
 const byId = id => document.getElementById(id)
 const start = byId("start")
@@ -46,6 +47,19 @@ let approvalId
 let requestPending = false
 let connected = false
 let lastIntent
+let receiptVersion = 0
+
+async function loadReceipt() {
+  const version = receiptVersion
+  try {
+    const response = await fetch("/api/receipt", { cache: "no-store" })
+    if (!response.ok) return
+    const receipt = await response.json()
+    if (version === receiptVersion) showReceipt(receipt)
+  } catch {
+    // A completed run can also deliver its receipt through the stream.
+  }
+}
 
 function setNotice(message) {
   notice.textContent = message
@@ -129,6 +143,7 @@ function handleEvent(event) {
   switch (event.type) {
     case "status":
       setState(event.state)
+      if (event.state === "done" && byId("receipt").hidden) loadReceipt()
       break
     case "narration": {
       const line = event.text.trim()
@@ -163,6 +178,10 @@ function handleEvent(event) {
       break
     case "live_view":
       showLiveView(event.url)
+      break
+    case "receipt":
+      receiptVersion++
+      showReceipt(event.receipt)
       break
     case "error":
       setNotice(event.message)

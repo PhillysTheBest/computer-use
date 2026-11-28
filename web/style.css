@@ -102,3 +102,25 @@ kbd:not(:first-child) { margin-left: .45rem; }
 #approval-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .25rem .65rem; }
 #approval-fields dt { font-weight: 600; }
 #approval-fields dd { margin: 0; overflow-wrap: anywhere; }
+
+#receipt {
+  grid-column: 1 / -1;
+  padding: 1.2rem;
+  border-top: .25rem solid #55816b;
+  background: var(--paper);
+}
+
+#receipt-status { font-weight: 600; }
+.receipt-scroll { overflow-x: auto; }
+#receipt table { width: 100%; min-width: 34rem; border-collapse: collapse; }
+#receipt th, #receipt td {
+  text-align: left;
+  vertical-align: top;
+  padding: .55rem .5rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+#receipt thead { background: #e7efea; }
+.receipt-links { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.receipt-links a { color: var(--strong); }
