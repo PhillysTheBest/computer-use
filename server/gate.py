@@ -81,6 +81,7 @@ logger = logging.getLogger(__name__)
 
 ASK_TIMEOUT_S = 120.0
 APPROVAL_TIMEOUT_S = 300.0
+ACCOUNT_TIMEOUT_S = 600.0  # a human creating an account or signing in on a real site needs minutes, not 2
 REVIEW_PATH_SUFFIX = "review.html"
 
 
@@ -205,6 +206,8 @@ def _page_true_fields(fields: list, snapshot: Optional[dict]) -> list:
 
 
 def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> dict:
+    if field.strip().lower() == "account":
+        timeout = max(timeout, ACCOUNT_TIMEOUT_S)
     key = _key("ask_user", {"field": field, "question": question})
     with GATE.lock:
         if key in GATE.answers:

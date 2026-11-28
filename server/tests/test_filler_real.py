@@ -56,3 +56,14 @@ def test_run_flag_and_no_verifier_for_real(monkeypatch):
     run._real = False
     run._finish("completed", None, "https://example.test/form/index.html")
     assert started == ["https://example.test/form/index.html"]
+
+
+def test_account_question_gets_a_long_timeout(monkeypatch):
+    import gate
+
+    seen = {}
+    monkeypatch.setattr(gate, "_wait", lambda ev, t: seen.setdefault("t", t))
+    monkeypatch.setattr(gate, "emit", lambda *a, **k: None)
+    gate.reset()
+    gate.ask_user_impl("Account", "Sign in?")
+    assert seen["t"] == gate.ACCOUNT_TIMEOUT_S
