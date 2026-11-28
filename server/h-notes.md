@@ -12,3 +12,5 @@ Sources: hai-agents 1.7.1 installed source, plus hub.hcompany.ai pages (quicksta
 8. **Agent View link.** `session.agent_view_url` (`https://platform.hcompany.ai/agents/sessions/<id>`) may need a login. `client.sessions.share_session(id)` gives a public `share_url` path on the API host, which can be revoked. How long it lasts is not documented.
 
 Limits: Free plan allows 3 concurrent sessions. By default an extra session is **queued** (`queue` defaults to true) rather than rejected; pass `queue=False` to get a 429 instead. Cloud environment starts are limited to 10 a minute per user.
+
+**Run (T2, 2026-11-28):** `h/web-surfer-pro` on example.com returned a valid `answer_schema` answer in about 30 s (sessions `6bbaf796-…`, `4b46635c-…`). The session settles as **`idle`**, not `completed`, and keeps holding a concurrency slot until it is cancelled. Every runner must call `cancel()` once it has the answer. `share_session` returns a full public URL: `https://agp.eu.hcompany.ai/share/api/v1/trajectories/<id>`.

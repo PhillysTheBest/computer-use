@@ -79,7 +79,12 @@ def main() -> int:
     RUNS_DIR.mkdir(exist_ok=True)
     (RUNS_DIR / f"hello-{handle.id}.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
     print(json.dumps(out, indent=2, default=str))
-    return 0 if str(result.status) == "completed" else 1
+    # h/web-surfer-pro settles as "idle" (waiting for a next message) and keeps holding a
+    # concurrency slot; cancel it once we have the answer.
+    if str(result.status) == "idle":
+        handle.cancel()
+    ok = str(result.status) in ("completed", "idle") and answer is not None
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
