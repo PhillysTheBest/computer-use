@@ -1,0 +1,41 @@
+﻿<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apply for Backend Intern | ExampleCo</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="form.js" defer></script>
+</head>
+<body>
+  <header><strong>ExampleCo</strong><span>Demo careers</span></header>
+  <main>
+    <p class="step">Step 1 of 3 · Application</p>
+    <h1>Backend Intern</h1>
+    <p>Use fictional details. This form records a demo application in this browser.</p>
+    <form id="application">
+      <label>Full name <input name="full_name" required></label>
+      <label>Email <input name="email" type="email" required></label>
+      <label>Job title <input name="job_title" required></label>
+      <fieldset>
+        <legend>Available start date</legend>
+        <input type="hidden" name="start_date">
+        <p>Choose a date in January 2027.</p>
+        <div id="dates" class="dates"></div>
+        <output id="picked-date" aria-live="polite">No date selected</output>
+      </fieldset>
+      <label>Right to work in the UK
+        <select name="right_to_work">
+          <option value="">Select an answer</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </label>
+      <div class="actions">
+        <span>Continue to review</span>
+        <button type="submit" class="primary arrow"><span aria-hidden="true">→</span></button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

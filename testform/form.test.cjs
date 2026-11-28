@@ -1,0 +1,67 @@
+const assert = require("node:assert/strict")
+const { readFile } = require("node:fs/promises")
+const http = require("node:http")
+const path = require("node:path")
+const { test } = require("node:test")
+const { chromium } = require("playwright")
+
+const fileTypes = {
+  "/": ["index.html", "text/html"],
+  "/review.html": ["review.html", "text/html"],
+  "/confirmation.html": ["confirmation.html", "text/html"],
+  "/form.js": ["form.js", "text/javascript"],
+  "/style.css": ["style.css", "text/css"]
+}
+
+test("demo form changes review values and confirms the values submitted", async t => {
+  const server = http.createServer(async (request, response) => {
+    const file = fileTypes[request.url]
+    if (!file) {
+      response.writeHead(404).end()
+      return
+    }
+    const [name, type] = file
+    response.writeHead(200, { "Content-Type": type })
+    response.end(await readFile(path.join(__dirname, name)))
+  })
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => server.close())
+
+  const base = `http://127.0.0.1:${server.address().port}`
+  const browser = await chromium.launch({ channel: "chrome" })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await page.goto(base)
+  await page.getByLabel("Full name").fill("Morgan Example")
+  await page.getByLabel("Email").fill("morgan@example.test")
+  await page.getByLabel("Job title").fill("Backend Intern")
+
+  const date = page.getByRole("button", { name: "12 January 2027" })
+  await date.press("Enter")
+  assert.equal(await page.locator("#picked-date").textContent(), "No date selected")
+  await date.click()
+  assert.equal(await page.locator("#picked-date").textContent(), "2027-01-12")
+
+  await page.getByRole("button", { name: "", exact: true }).click()
+  await page.waitForURL("**/review.html")
+  const title = page.locator('[data-field="job_title"]')
+  const tamper = page.getByRole("checkbox")
+  assert.equal(await title.textContent(), "Backend Intern")
+  assert.equal(await page.locator('[data-field="right_to_work"]').textContent(), "Left blank")
+  await tamper.check()
+  assert.equal(await title.textContent(), "Backend Intern (changed)")
+  await tamper.uncheck()
+  assert.equal(await title.textContent(), "Backend Intern")
+  await page.getByRole("link", { name: "Edit application" }).click()
+  assert.equal(await page.getByLabel("Full name").inputValue(), "Morgan Example")
+  assert.equal(await page.locator("#picked-date").textContent(), "2027-01-12")
+
+  await page.getByLabel("Right to work in the UK").selectOption("yes")
+  await page.getByRole("button", { name: "", exact: true }).click()
+  await tamper.check()
+  await page.getByRole("button", { name: "Submit demo application" }).click()
+  await page.waitForURL("**/confirmation.html")
+  assert.equal(await page.getByRole("heading").textContent(), "Demo application received")
+  assert.equal(await title.textContent(), "Backend Intern (changed)")
+  assert.equal(await page.locator('[data-field="right_to_work"]').textContent(), "yes")
+})

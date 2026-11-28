@@ -1,0 +1,109 @@
+* { box-sizing: border-box; }
+
+:root {
+  color-scheme: light;
+  font-family: "Trebuchet MS", sans-serif;
+  color: #182636;
+  background: #edf2f6;
+  line-height: 1.5;
+  --accent: #193f78;
+  --border: #b6c3d1;
+}
+
+body { margin: 0; }
+
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .8rem max(1rem, calc((100vw - 36rem) / 2));
+  background: #132c4b;
+  color: white;
+}
+
+header strong { font-size: 1.35rem; }
+
+main {
+  max-width: 36rem;
+  margin: 2rem auto;
+  padding: clamp(1rem, 5vw, 2rem);
+  background: white;
+  border-top: .35rem solid #527eb6;
+}
+
+h1 {
+  margin: .2rem 0 .5rem;
+  font: 700 clamp(1.8rem, 6vw, 2.6rem)/1.14 Georgia, serif;
+}
+
+.step { margin: 0; color: var(--accent); font-weight: bold; }
+form { display: grid; gap: 1rem; margin-top: 1.5rem; }
+label, legend { font-weight: bold; }
+
+button, input, select { font: inherit; color: inherit; }
+
+input:not([type="checkbox"]), select {
+  display: block;
+  width: 100%;
+  min-height: 2.6rem;
+  margin-top: .25rem;
+  padding: .35rem .55rem;
+  border: 1px solid var(--border);
+  border-radius: .2rem;
+  background: white;
+}
+
+fieldset { min-width: 0; margin: 0; border: 1px solid var(--border); }
+fieldset p { margin: 0 0 .55rem; }
+
+.dates {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .25rem;
+  max-width: 22rem;
+  margin-bottom: .5rem;
+}
+
+button {
+  border: 1px solid var(--border);
+  border-radius: .2rem;
+  background: #edf2f6;
+  cursor: pointer;
+  min-height: 2rem;
+}
+
+.dates button[aria-pressed="true"], .primary {
+  border-color: var(--accent);
+  color: white;
+  background: var(--accent);
+}
+
+a { color: var(--accent); }
+.primary { padding: .5rem .85rem; }
+.arrow { min-width: 3rem; font-size: 1.3rem; }
+:focus-visible { outline: 3px solid #b34e06; outline-offset: 2px; }
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin: 1.35rem 0;
+}
+
+dt, dd { border-bottom: 1px solid var(--border); padding: .55rem .25rem; }
+dt { font-weight: bold; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.tamper { display: flex; align-items: center; gap: .45rem; }
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-top: 1rem;
+}
+
+@media (max-width: 38rem) {
+  main { margin: 1rem; }
+}
