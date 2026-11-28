@@ -67,7 +67,12 @@ class FillResult(pydantic.BaseModel):
 # ---------------------------------------------------------------- facts, skill, prompt
 
 
-def load_facts(path: Path = FACTS_PATH) -> dict:
+def load_facts(path: Path | None = None) -> dict:
+    """Facts for this run. FACTS_PATH (env, relative to the repo root) points at a local-only file, so a
+    real CV never has to be committed; without it the fake CV in contracts/facts.json is used."""
+    if path is None:
+        env = os.getenv("FACTS_PATH", "").strip()
+        path = (REPO_ROOT / env if env and not Path(env).is_absolute() else Path(env)) if env else FACTS_PATH
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 

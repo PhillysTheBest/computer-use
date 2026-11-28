@@ -9,3 +9,6 @@ video/exports/
 
 # third-party reference clones (never commit)
 reference/
+
+# local-only personal data (real CV facts)
+.local/
