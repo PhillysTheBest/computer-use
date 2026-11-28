@@ -85,3 +85,13 @@ def test_api_score_without_job_is_404_and_empty_job_400(monkeypatch):
 
 def test_llm_strips_qwen_think_block():
     assert llm._strip_think("<think>\nplanning\n</think>\nHello") == "Hello"
+
+
+def test_blocked_skill_advice_is_never_written_by_the_llm(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+    seen = {}
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: seen.setdefault("p", prompt) and "Only if true: add a result")
+    out = scorer.score(FACTS, {"keywords": ["Kubernetes", "Rust"]}, use_llm=True)
+    assert "Kubernetes (" not in seen["p"] and "Rust (keyword)" in seen["p"]
+    kube = next(w for w in out["weaknesses"] if w["subject"] == "Kubernetes")
+    assert "unless it is now true" in kube["advice"]

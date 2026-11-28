@@ -91,28 +91,32 @@ def _advice_fallback(w):
 
 
 def _advice(facts, weaknesses, use_llm):
-    used = False
+    """Deterministic advice for all; an LLM may reword the rest. Blocked skills never go to the LLM."""
     for w in weaknesses:
+        if any(_tailor._has_term(w["subject"], n) or _tailor._has_term(n, w["subject"])
+               for n in facts.get("not_claimed", [])):
+            w["kind"] = "not_claimed"  # a requirement that names a blocked skill is blocked too
         w["advice"] = _advice_fallback(w)
-    if use_llm and weaknesses and _llm.available():
-        try:
-            lines = "\n".join(f"- {w['subject']} ({w['kind']})" for w in weaknesses)
-            text = _llm.complete(
-                "A CV scored badly on these points against a job. For each, write ONE plain sentence "
-                "telling the candidate what honest evidence would fix it. Never suggest claiming "
-                f"anything untrue or anything in: {', '.join(facts.get('not_claimed', []))}. "
-                "Return one line per point, in order, no numbering.\n" + lines, max_tokens=500)
-            out = [ln.strip("- ").strip() for ln in text.splitlines() if ln.strip()]
-            subjects = [w["subject"] for w in weaknesses if w["kind"] == "not_claimed"]
-            banned = [n for n in facts.get("not_claimed", [])
-                      if not any(_tailor._has_term(s, n) or _tailor._has_term(n, s) for s in subjects)]
-            if len(out) == len(weaknesses) and not any(_tailor._has_term(t, n) for t in out for n in banned):
-                for w, t in zip(weaknesses, out):
-                    w["advice"] = t
-                used = True
-        except Exception:
-            pass  # keep the deterministic advice
-    return used
+    todo = [w for w in weaknesses if w["kind"] != "not_claimed"]
+    if not (use_llm and todo and _llm.available()):
+        return False
+    try:
+        lines = "\n".join(f"- {w['subject']} ({w['kind']})" for w in todo)
+        text = _llm.complete(
+            "A CV scored badly on these points against a job. For each, write ONE plain sentence "
+            "telling the candidate what honest evidence would fix it. Start each with 'Only if true:'. "
+            "Never suggest claiming anything untrue or anything in: "
+            f"{', '.join(facts.get('not_claimed', []))}. "
+            "Return one line per point, in order, no numbering.\n" + lines, max_tokens=800)
+        out = [ln.strip("- ").strip() for ln in text.splitlines() if ln.strip()]
+        banned = facts.get("not_claimed", [])
+        if len(out) != len(todo) or any(_tailor._has_term(t, n) for t in out for n in banned):
+            return False
+        for w, t in zip(todo, out):
+            w["advice"] = t
+        return True
+    except Exception:
+        return False  # keep the deterministic advice
 
 
 def score(facts, job, use_llm=True):
