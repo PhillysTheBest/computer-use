@@ -1,4 +1,4 @@
-﻿# MIT License
+# MIT License
 # 
 # Copyright (c) 2026 H Company
 # 
@@ -79,8 +79,27 @@ def observe():
     answer = result.answer
     parsed = (VerifierResult.model_validate_json(answer) if isinstance(answer, str)
               else VerifierResult.model_validate(answer))
+    return parsed, handle.id, _replay_link(client, handle.id)
+
+
+def _replay_link(client, session_id):
+    """Public no-login share link (as in hello.py), else the Agent View URL."""
+    try:
+        path = getattr(client.sessions.share_session(session_id), "share_url", None)
+        if path:
+            return path if path.startswith("http") else client._client_wrapper.get_base_url().split("/api")[0] + path
+    except Exception:
+        pass
     host = "platform.hcompany.ai" if os.getenv("HAI_REGION", "EU").upper() == "US" else "platform.eu.hcompany.ai"
-    return parsed, handle.id, f"https://{host}/agent-view/{handle.id}"
+    return f"https://{host}/agent-view/{session_id}"
+
+
+def _norm(field, value):
+    """Compare like a reader: trim, collapse spaces, ignore case; skills as an unordered list."""
+    text = " ".join(str(value).split()).casefold()
+    if field == "skills":
+        return tuple(sorted(part.strip() for part in text.split(",") if part.strip()))
+    return text
 
 
 def build_receipt(job_url, records, observed, session, replay, filler_session, filler_replay):
@@ -92,9 +111,10 @@ def build_receipt(job_url, records, observed, session, replay, filler_session, f
     counts = dict(from_cv=0, from_user=0, blank=0)
     for record in records:
         field, value, source = (record[k] for k in ("field", "value", "source"))
-        values = seen.get(_labels.get(field, field), [])
+        key = _labels.get(field, field)
+        values = seen.get(key, [])
         expected = "Left blank" if value == "" else value
-        checked = values == [expected]
+        checked = len(values) == 1 and _norm(key, values[0]) == _norm(key, expected)
         row = dict(field=field, value=value, source=source, checked=checked)
         if not checked:
             row["seen_value"] = values[0] if len(values) == 1 else None
@@ -141,3 +161,16 @@ def start_verifier(job_url):
                 events.emit("status", state="failed", session_id=session)
 
     threading.Thread(target=run, name="confirmation-verifier", daemon=True).start()
+
+
+if __name__ == "__main__":  # live check: python server/verifier.py --live (needs a submission on PUBLIC_BASE_URL)
+    import sys
+
+    if "--live" not in sys.argv:
+        sys.exit("usage: python server/verifier.py --live")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from hai_client import load_dotenv
+
+    load_dotenv()
+    observed, session_id, replay = observe()
+    print(json.dumps(dict(session=session_id, replay=replay, observed=observed.model_dump()), indent=2))
