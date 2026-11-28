@@ -23,6 +23,7 @@ export function showReceipt(receipt) {
   rows.replaceChildren()
   for (const field of receipt.fields) {
     const row = document.createElement("tr")
+    row.dataset.checked = String(Boolean(field.checked))
     const heading = document.createElement("th")
     heading.scope = "row"
     heading.textContent = field.field

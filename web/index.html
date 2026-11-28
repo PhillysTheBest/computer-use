@@ -8,54 +8,95 @@
   <script type="module" src="/web/app.mjs"></script>
 </head>
 <body>
-  <header class="masthead">
-    <strong>Verified Apply</strong>
-    <label class="speech-toggle"><input type="checkbox" id="mute"> Mute narration</label>
-  </header>
-  <main>
-    <section aria-labelledby="apply-heading" class="apply">
-      <h1 id="apply-heading">Apply with your CV</h1>
-      <p>Use the demo form and the fictional CV loaded for this run.</p>
-      <button type="button" id="start">Start demo application</button>
-      <p id="status" role="status">Ready to start</p>
-      <div class="run-actions">
-        <button type="button" class="secondary" id="pause" disabled>Pause</button>
-        <button type="button" class="secondary" id="cancel" disabled>Cancel</button>
-        <span><kbd>Space</kbd> Pause / resume <kbd>Esc</kbd> Cancel</span>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">VA</span>
+      <div>
+        <strong>Verified Apply</strong>
+        <span class="tagline">An application agent you can hear, stop and trust</span>
       </div>
-      <p id="live-view" hidden><a target="_blank" rel="noopener noreferrer">Open live Agent View</a></p>
-      <label class="demo-toggle"><input type="checkbox" id="tamper" disabled> Change the review page</label>
+    </div>
+    <div class="controls">
+      <span class="pill" id="status-pill" data-state="idle"><span class="dot" aria-hidden="true"></span><span id="status" role="status">Ready to start</span></span>
+      <button type="button" id="start">Start application</button>
+      <button type="button" class="secondary" id="pause" disabled>Pause</button>
+      <button type="button" class="secondary danger" id="cancel" disabled>Cancel</button>
+      <label class="toggle"><input type="checkbox" id="mute"> Mute voice</label>
+    </div>
+  </header>
+
+  <p id="notice" role="alert" hidden></p>
+
+  <main class="stage">
+    <section class="screen-card" aria-labelledby="screen-heading">
+      <div class="screen-head">
+        <h2 id="screen-heading">Agent's browser <span class="muted">· H cloud computer use</span></h2>
+        <span class="step" id="step-count">Step 0</span>
+      </div>
+      <div class="browser">
+        <div class="browser-bar" aria-hidden="true">
+          <span class="lights"><i></i><i></i><i></i></span>
+          <span class="address" id="screen-url">Waiting for the agent to open the form</span>
+        </div>
+        <div class="viewport">
+          <img id="screen" alt="Live screenshot of the agent's browser" hidden>
+          <div class="placeholder" id="screen-placeholder">
+            <p><strong>Press Start.</strong> The H agent opens the employer's form in its own cloud browser, then clicks and types field by field. Every step appears here.</p>
+          </div>
+          <p class="caption" id="screen-caption" aria-hidden="true" hidden></p>
+        </div>
+      </div>
+      <div class="screen-foot">
+        <span class="keys"><kbd>Space</kbd> pause / resume <kbd>Esc</kbd> cancel <kbd>Enter</kbd> approve</span>
+        <p id="live-view" hidden><a target="_blank" rel="noopener noreferrer">Watch live in H Agent View ↗</a></p>
+      </div>
     </section>
-    <div class="run">
-      <section class="attention" id="question-panel" aria-labelledby="question" hidden>
+
+    <aside class="side">
+      <section class="attention ask" id="question-panel" aria-labelledby="question" hidden>
+        <p class="eyebrow">The agent needs you</p>
         <h2 id="question"></h2>
         <form id="answer-form">
           <label for="answer">Your answer</label>
-          <input id="answer" aria-describedby="answer-help">
-          <p id="answer-help">Leave this empty to skip the field.</p>
+          <input id="answer" aria-describedby="answer-help" autocomplete="off">
+          <p id="answer-help">Leave empty to skip. The field stays blank rather than guessed.</p>
           <button type="submit">Send answer</button>
         </form>
       </section>
-      <section class="attention" id="approval-panel" aria-labelledby="approval-heading" hidden>
-        <h2 id="approval-heading" tabindex="-1">Review before submitting</h2>
+
+      <section class="attention approve" id="approval-panel" aria-labelledby="approval-heading" hidden>
+        <p class="eyebrow">Nothing is sent without your yes</p>
+        <h2 id="approval-heading" tabindex="-1">Approve this exact page?</h2>
         <p id="approval-summary"></p>
         <dl id="approval-fields"></dl>
         <div class="approval-actions">
-          <button type="button" id="approve">Approve submission</button>
-          <button type="button" class="secondary" id="reject">Decline</button>
-          <span><kbd>Enter</kbd> Approve</span>
+          <button type="button" id="approve">Approve <kbd>Enter</kbd></button>
+          <button type="button" class="secondary" id="reject">Decline <kbd>Esc</kbd></button>
         </div>
+        <label class="toggle demo"><input type="checkbox" id="tamper" disabled> Demo: change the page after it was read</label>
       </section>
-      <p id="notice" role="alert" hidden></p>
-      <section class="activity" aria-labelledby="activity-heading">
-        <h2 id="activity-heading">Activity</h2>
-        <p id="idle-log">The agent’s steps will appear here as it works.</p>
+
+      <section class="panel" aria-labelledby="fields-heading">
+        <h2 id="fields-heading">What the agent typed</h2>
+        <p class="muted" id="fields-empty">Each answer appears here with where it came from.</p>
+        <ul class="fields" id="fields"></ul>
+      </section>
+
+      <section class="panel activity" aria-labelledby="activity-heading">
+        <h2 id="activity-heading">Narration</h2>
+        <p class="muted" id="idle-log">Every step is spoken before it happens.</p>
         <ol id="log" role="log" aria-label="Agent activity"></ol>
       </section>
-    </div>
+    </aside>
+
     <section id="receipt" aria-labelledby="receipt-heading" hidden>
-      <h2 id="receipt-heading">Application receipt</h2>
-      <p id="receipt-status"></p>
+      <div class="receipt-head">
+        <div>
+          <p class="eyebrow">Checked by a second, read-only agent</p>
+          <h2 id="receipt-heading">Application receipt</h2>
+        </div>
+        <p id="receipt-status"></p>
+      </div>
       <p id="receipt-counts"></p>
       <div class="receipt-scroll" tabindex="0" role="region" aria-label="Application field verification">
         <table>
@@ -65,10 +106,12 @@
           <tbody></tbody>
         </table>
       </div>
-      <p>Checked <time id="receipt-time"></time></p>
-      <div class="receipt-links">
-        <a id="replay" target="_blank" rel="noopener noreferrer" hidden>Open application replay</a>
-        <a id="verifier-replay" target="_blank" rel="noopener noreferrer" hidden>Open verifier replay</a>
+      <div class="receipt-foot">
+        <p>Checked <time id="receipt-time"></time></p>
+        <div class="receipt-links">
+          <a id="replay" target="_blank" rel="noopener noreferrer" hidden>Replay the application ↗</a>
+          <a id="verifier-replay" target="_blank" rel="noopener noreferrer" hidden>Replay the verifier ↗</a>
+        </div>
       </div>
     </section>
   </main>

@@ -54,6 +54,7 @@ Each SSE `data:` line is one JSON object `{"type": ..., "ts": ISO, ...}`:
 | `approval` | `call_id`, `summary`, `fields[]`, `fingerprint` |
 | `approval_result` | `approved`, `reason` |
 | `live_view` | `url` |
+| `screen` | `step`, `url` (`/api/screen/<n>`, a PNG the server fetches from H with our key), `page` (the agent's current page URL) |
 | `receipt` | `receipt` (`schemas/receipt.schema.json`) |
 | `error` | `message` |
 
