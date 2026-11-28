@@ -346,10 +346,10 @@ def get_submission():
 # ---------------------------------------------------------------- live check
 
 
-def _live_ask() -> int:
+def _live_ask(auto_answer: Optional[str] = None) -> int:
     """Live acceptance: one short H session that must call ask_user once and wait for the terminal.
 
-    Usage: python -m server.gate --live-ask   (needs HAI_API_KEY in .env; uses 1 session, <= 5 steps)
+    Usage: python -m server.gate --live-ask [--answer Yes]   (needs HAI_API_KEY in .env; uses 1 session, <= 5 steps)
     """
     import time
 
@@ -359,7 +359,8 @@ def _live_ask() -> int:
         while True:
             pending = [p for p in list(GATE.calls.values()) if p.call_id.startswith("ask-") and not p.done.is_set()]
             if pending:
-                answer = input(f"[{pending[0].call_id}] your answer: ")
+                answer = auto_answer if auto_answer is not None else input(f"[{pending[0].call_id}] your answer: ")
+                print(f"ANSWER {pending[0].call_id} -> {answer!r}", flush=True)
                 _resolve(pending[0].call_id, "ask-", {"answer": answer})
                 return
             time.sleep(0.2)
@@ -390,5 +391,6 @@ if __name__ == "__main__":
     import sys
 
     if "--live-ask" in sys.argv:
-        raise SystemExit(_live_ask())
+        auto = sys.argv[sys.argv.index("--answer") + 1] if "--answer" in sys.argv else None
+        raise SystemExit(_live_ask(auto))
     print("usage: python -m server.gate --live-ask")
