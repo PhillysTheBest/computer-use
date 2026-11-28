@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Receipt (structured output of the read-only verifier session, completed by the server)",
+  "type": "object",
+  "required": ["job_url", "submitted", "counts", "fields", "verifier_session", "replay_url", "checked_at"],
+  "properties": {
+    "job_url": {"type": "string"},
+    "submitted": {"type": "boolean", "description": "true only if the confirmation page was reached after approval"},
+    "confirmation_id": {"type": ["string", "null"], "description": "Reference shown on the test form's confirmation page"},
+    "counts": {
+      "type": "object",
+      "required": ["from_cv", "from_user", "blank"],
+      "properties": {"from_cv": {"type": "integer"}, "from_user": {"type": "integer"}, "blank": {"type": "integer"}}
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["field", "value", "source", "checked"],
+        "properties": {
+          "field": {"type": "string"},
+          "value": {"type": "string"},
+          "source": {"type": "string", "description": "fact id, \"user\" or \"blank\""},
+          "source_text": {"type": "string", "description": "e.g. 'cv:line 3' or 'told by you'"},
+          "checked": {"type": "boolean", "description": "verifier saw this exact value on the page"},
+          "seen_value": {"type": ["string", "null"], "description": "what the verifier read, when it differs"}
+        }
+      }
+    },
+    "filler_session": {"type": "string"},
+    "verifier_session": {"type": "string"},
+    "replay_url": {"type": "string", "description": "Public Agent View share link of the filler session"},
+    "verifier_replay_url": {"type": ["string", "null"]},
+    "checked_at": {"type": "string", "format": "date-time"}
+  }
+}

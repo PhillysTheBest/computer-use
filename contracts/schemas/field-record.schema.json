@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One record per form field",
+  "type": "object",
+  "required": ["field", "value", "source", "status"],
+  "properties": {
+    "field": {"type": "string", "description": "Field name from form-fields.json"},
+    "value": {"type": "string", "description": "Empty string when blank"},
+    "source": {"type": "string", "description": "A fact id (f1...), \"user\" or \"blank\""},
+    "status": {"enum": ["filled", "asked", "blank"]}
+  },
+  "examples": [{"field": "current_title", "value": "Backend intern", "source": "f4", "status": "filled"}]
+}

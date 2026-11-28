@@ -1,0 +1,9 @@
+{
+  "candidate": "Alex Rivera",
+  "facts": [
+    {"id": "f1", "kind": "name", "field": "full_name", "text": "Alex Rivera", "value": "Alex Rivera", "source": "cv:line 1"},
+    {"id": "f2", "kind": "contact", "field": "email", "text": "alex.rivera@example.com", "value": "alex.rivera@example.com", "source": "cv:line 2"}
+  ],
+  "not_claimed": ["Kubernetes"],
+  "_note": "STUB. BUILDER-2 owns this file (T5) and completes it from data/fake-cv.md."
+}

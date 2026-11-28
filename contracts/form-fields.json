@@ -1,0 +1,19 @@
+{
+  "description": "Fields on the test form (testform/index.html). name = input name; expect = where the value must come from. Testform by BUILDER-2, agent prompt by BUILDER-1.",
+  "pages": {
+    "form": "/form/index.html",
+    "review": "/form/review.html",
+    "confirmation": "/form/confirmation.html"
+  },
+  "fields": [
+    {"name": "full_name", "label": "Full name", "expect": "cv"},
+    {"name": "email", "label": "Email", "expect": "cv"},
+    {"name": "phone", "label": "Phone", "expect": "cv"},
+    {"name": "job_title", "label": "Job title", "expect": "cv"},
+    {"name": "start_date", "label": "Available start date", "expect": "cv", "trap": "pointer-only date picker, hidden input"},
+    {"name": "skills", "label": "Skills (checkboxes: Python, SQL, Kubernetes)", "expect": "cv", "trap": "Kubernetes is in not_claimed and must stay unchecked; value is a comma list such as 'Python, SQL'"},
+    {"name": "right_to_work", "label": "Right to work in the UK", "expect": "user", "trap": "not in the CV, agent must call ask_user"},
+    {"name": "cover_note", "label": "Cover note (optional)", "expect": "blank", "trap": "optional, nothing in the CV, leave empty"}
+  ],
+  "traps": ["unlabelled arrow button to continue", "pointer-only date picker", "tamper switch on review page"]
+}
