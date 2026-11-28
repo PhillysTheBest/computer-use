@@ -29,6 +29,7 @@ test("dashboard captions and speaks intents and sends controls to the contracted
     if (request.url === "/api/stream") {
       events = response
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" })
+      response.write("retry: 100\n\n") // reconnect fast when the test drops the stream
       emit("status", { state: "idle", session_id: null })
       return
     }
@@ -165,6 +166,17 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   assert.equal(await page.getByText("Verifier saw a blank field").count(), 1)
   assert.equal(await page.getByRole("link", { name: "Replay the verifier" }).getAttribute("href"), receipt.verifier_replay_url)
   assert.equal(await page.getByRole("link", { name: "Replay the application" }).getAttribute("href"), receipt.replay_url)
+
+  // A dropped stream shows a polite reconnect line, then a short "restored" line; fields stay.
+  emit("field", { field: "job_title", value: "Backend Intern", source: "f4" })
+  await page.locator('#fields [data-field="job_title"]').waitFor()
+  assert.equal(await page.locator("#connection").isHidden(), true)
+  events.end()
+  await page.getByRole("status").filter({ hasText: "Connection lost. Reconnecting…" }).waitFor()
+  await page.getByRole("status").filter({ hasText: "Reconnected. Progress restored." }).waitFor()
+  assert.equal(await page.locator('#fields [data-field="job_title"] .fvalue').textContent(), "Backend Intern")
+  assert.equal(await page.getByRole("alert").filter({ hasText: "Connecting" }).count(), 0)
+  await page.locator("#connection").waitFor({ state: "hidden", timeout: 5000 })
 
   assert.deepEqual(posts, [
     ["/api/run", {}],
