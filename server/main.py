@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import StreamingResponse  # noqa: E402
+from fastapi.responses import Response, StreamingResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from hai_agents.core.api_error import ApiError  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
@@ -26,6 +26,7 @@ from hai_client import REPO_ROOT, load_dotenv  # noqa: E402
 load_dotenv()
 # Windows can map .mjs to text/plain, and browsers refuse module scripts served that way.
 mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("text/css", ".css")
 
 app = FastAPI(title="Verified Apply")
 
@@ -80,6 +81,18 @@ def cancel() -> dict:
 @app.post("/api/message")
 def message(body: Message) -> dict:
     return _steer(lambda: filler.RUN.send_message(body.text))
+
+
+@app.get("/api/screen/{n}")
+def screen(n: int) -> Response:
+    """PNG of the agent's browser at screenshot n of the current run (see filler.ScreenStore)."""
+    try:
+        png = filler.SCREENS.get(n)
+    except Exception as exc:  # H resource fetch failed
+        raise HTTPException(502, f"screenshot unavailable: {type(exc).__name__}")
+    if png is None:
+        raise HTTPException(404, "no such screenshot")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/api/state")

@@ -87,10 +87,92 @@ function closeApproval() {
   approvalPanel.hidden = true
 }
 
+const screenImg = byId("screen")
+const screenCaption = byId("screen-caption")
+const fieldsList = byId("fields")
+let screenSeq = 0
+
+function showScreen(event) {
+  const seq = ++screenSeq
+  const next = new Image()
+  next.onload = () => {
+    if (seq !== screenSeq) return // a newer screenshot already won
+    screenImg.src = next.src
+    screenImg.hidden = false
+    byId("screen-placeholder").hidden = true
+  }
+  next.src = event.url
+  if (event.page) {
+    try {
+      const page = new URL(event.page)
+      byId("screen-url").textContent = page.host + page.pathname
+    } catch {
+      byId("screen-url").textContent = event.page
+    }
+  }
+}
+
+function setStep(step) {
+  if (Number.isInteger(step)) byId("step-count").textContent = `Step ${step}`
+}
+
+const label = name => name.replace(/_/g, " ").replace(/^./, c => c.toUpperCase())
+
+function sourceChip(source) {
+  const chip = document.createElement("span")
+  chip.className = "chip"
+  if (source === "user") {
+    chip.dataset.kind = "user"
+    chip.textContent = "From you"
+  } else if (!source || source === "blank") {
+    chip.dataset.kind = "blank"
+    chip.textContent = "Not claimed"
+  } else {
+    chip.dataset.kind = "cv"
+    chip.textContent = `CV ${source}`
+  }
+  return chip
+}
+
+function showField(event) {
+  if (!event.field) return
+  let row = fieldsList.querySelector(`[data-field="${CSS.escape(event.field)}"]`)
+  if (!row) {
+    row = document.createElement("li")
+    row.dataset.field = event.field
+    fieldsList.append(row)
+  }
+  const name = document.createElement("span")
+  name.className = "fname"
+  name.textContent = label(event.field)
+  const value = document.createElement("span")
+  value.className = "fvalue"
+  value.textContent = event.value || "Left blank"
+  row.replaceChildren(name, value, sourceChip(event.source))
+  row.classList.remove("flash")
+  void row.offsetWidth
+  row.classList.add("flash")
+  byId("fields-empty").hidden = true
+}
+
+function resetRun() {
+  screenSeq++
+  screenImg.hidden = true
+  screenImg.removeAttribute("src")
+  byId("screen-placeholder").hidden = false
+  byId("screen-url").textContent = "Waiting for the agent to open the form"
+  screenCaption.hidden = true
+  byId("step-count").textContent = "Step 0"
+  fieldsList.replaceChildren()
+  byId("fields-empty").hidden = false
+  byId("receipt").hidden = true
+}
+
 function setState(next) {
   if (!Object.hasOwn(states, next)) return
   state = next
   statusNode.textContent = states[state]
+  byId("status-pill").dataset.state = state
   if (terminal.has(state)) {
     closeQuestion()
     closeApproval()
@@ -113,6 +195,8 @@ function caption(text, ts) {
   log.append(row)
   byId("idle-log").hidden = true
   if (wasAtBottom) log.scrollTop = log.scrollHeight
+  screenCaption.textContent = text
+  screenCaption.hidden = false
   narrator.enqueue(text)
 }
 
@@ -149,8 +233,15 @@ function handleEvent(event) {
       const line = event.text.trim()
       if (line !== lastIntent) caption(line, event.ts)
       lastIntent = line
+      setStep(event.step)
       break
     }
+    case "screen":
+      showScreen(event)
+      break
+    case "field":
+      showField(event)
+      break
     case "question":
       if (questionId === event.call_id) break
       questionId = event.call_id
@@ -241,6 +332,7 @@ start.addEventListener("click", () => {
   byId("idle-log").hidden = false
   liveView.hidden = true
   tamper.checked = false
+  resetRun()
   post("run")
 })
 pause.addEventListener("click", () => {

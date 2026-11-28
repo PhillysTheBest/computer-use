@@ -259,6 +259,12 @@ class EventMapper:
                     field = (req.get("args") or {}).get("field", "")
                     if field:
                         out.append(("field", {"field": field, "value": answer, "source": "user" if answer else "blank", "status": "asked" if answer else "blank"}))
+            elif kind == "observation_event":
+                image = data.get("image") or {}
+                src = image.get("source") if isinstance(image, dict) else None
+                if isinstance(src, str) and "/resources/" in src:
+                    page = (data.get("metadata") or {}).get("url")
+                    out.append(("screen", {"source": src, "step": self.step, "page": page}))
             elif kind == "answer_event":
                 self.answer = data.get("answer")
             elif kind == "error_event":
@@ -374,6 +380,7 @@ class FillerRun:
             job_url = f"{base}/form/index.html"
             events.reset_run(job_url)
             _reset_gate()  # no cached ask_user answers or approvals carry over between runs
+            SCREENS.reset()
             self._stop.clear()
             self._cancelled = False
             self.handle = None
@@ -484,8 +491,11 @@ class FillerRun:
                     for etype, fields in mapper.process(ev.model_dump(mode="json")):
                         if self._cancelled and etype in ("status", "error"):
                             continue  # the interrupted agent reports a generic error; the user cancelled
-                        if etype == "status" and events.STATE["state"] in ("asking", "approving", "cancelled"):
+                        if etype == "status" and events.STATE["state"] in ("asking", "approving", "submitting", "cancelled"):
                             continue  # gate/cancel own these states
+                        if etype == "screen":
+                            n = SCREENS.add(client, session_id, fields.pop("source"))
+                            fields["url"] = f"/api/screen/{n}"
                         events.emit(etype, **fields)
                 from_index += len(batch)
                 if not batch and self._stop.is_set():
@@ -505,4 +515,35 @@ class FillerRun:
         return f"https://{host}/agent-view/{handle.id}"
 
 
+class ScreenStore:
+    """Agent screenshots of the current run. The H resource URL needs our API key, so the web
+    page loads `/api/screen/<n>` and the server fetches (and caches) the PNG with the SDK."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: list[dict] = []
+
+    def reset(self) -> None:
+        with self._lock:
+            self._items = []
+
+    def add(self, client: Any, session_id: str, source: str) -> int:
+        bucket, _, key = source.split("/resources/", 1)[1].partition("/")
+        with self._lock:
+            self._items.append({"client": client, "session_id": session_id, "bucket": bucket, "key": key, "png": None})
+            return len(self._items) - 1
+
+    def get(self, n: int) -> bytes | None:
+        with self._lock:
+            item = self._items[n] if 0 <= n < len(self._items) else None
+        if item is None:
+            return None
+        if item["png"] is None:
+            data = b"".join(item["client"].sessions.get_session_resource(item["session_id"], item["bucket"], item["key"]))
+            item["png"] = data
+            item["client"] = None
+        return item["png"]
+
+
+SCREENS = ScreenStore()
 RUN = FillerRun()
