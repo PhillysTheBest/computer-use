@@ -24,6 +24,7 @@ TYK3 states JobAgent and Donna may be taken and adapted as open projects. Not in
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/main.py` `_run_watched()` (TransportError retry), `tooled()` (inline Agent with tools) | `server/filler.py` (P1) | TYK3's Claude Code |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/qa/shared.py` `_parse_skill_file()` | `server/filler.py` `load_skill()` (P1) | TYK3's Claude Code |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/local_tools.py` `build_record_tool()` (`@tool` local-tool pattern, docstring-as-instructions) | `server/gate.py` `build_gate_tools()` (PR for #16) | Philbert's Claude Code |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/extract_anything/functions/_common.py` `run_extraction()`, `parse_answer()`; `functions/job_listings.py` (typed schema); `prompts/extractor_instructions.md` (no-invent wording) | `server/jobreader.py` (J1, #46) | Philbert's Claude Code |
 
 ## Ideas used, no code copied (P2 gate, P3 verifier and receipt)
 | From | Idea | Where in our code | Who |
