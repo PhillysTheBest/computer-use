@@ -29,8 +29,11 @@ def load_dotenv(path: Path | None = None) -> None:
 
 
 def make_client() -> Client:
-    """Client for the EU region unless HAI_REGION=US."""
+    """Client for HAI_BASE_URL if set, else the EU region unless HAI_REGION=US."""
     load_dotenv()
+    base_url = os.getenv("HAI_BASE_URL", "").strip().rstrip("/")
+    if base_url:
+        return Client(base_url=base_url.removesuffix("/api/v2").removesuffix("/api"))
     region = os.getenv("HAI_REGION", "EU").upper()
     env = HaiAgentsEnvironment.US if region == "US" else HaiAgentsEnvironment.EU
     return Client(environment=env)
