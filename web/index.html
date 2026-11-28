@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verified Apply</title>
+  <link rel="stylesheet" href="/web/style.css">
+  <script type="module" src="/web/app.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <strong>Verified Apply</strong>
+    <label class="speech-toggle"><input type="checkbox" id="mute"> Mute narration</label>
+  </header>
+  <main>
+    <section aria-labelledby="apply-heading" class="apply">
+      <h1 id="apply-heading">Apply with your CV</h1>
+      <p>Use the demo form and the fictional CV loaded for this run.</p>
+      <button type="button" id="start">Start demo application</button>
+      <p id="status" role="status">Ready to start</p>
+      <div class="run-actions">
+        <button type="button" class="secondary" id="pause" disabled>Pause</button>
+        <button type="button" class="secondary" id="cancel" disabled>Cancel</button>
+        <span><kbd>Space</kbd> Pause / resume <kbd>Esc</kbd> Cancel</span>
+      </div>
+      <p id="live-view" hidden><a target="_blank" rel="noopener noreferrer">Open live Agent View</a></p>
+      <label class="demo-toggle"><input type="checkbox" id="tamper" disabled> Change the review page</label>
+    </section>
+    <div class="run">
+      <section class="attention" id="question-panel" aria-labelledby="question" hidden>
+        <h2 id="question"></h2>
+        <form id="answer-form">
+          <label for="answer">Your answer</label>
+          <input id="answer" aria-describedby="answer-help">
+          <p id="answer-help">Leave this empty to skip the field.</p>
+          <button type="submit">Send answer</button>
+        </form>
+      </section>
+      <section class="attention" id="approval-panel" aria-labelledby="approval-heading" hidden>
+        <h2 id="approval-heading" tabindex="-1">Review before submitting</h2>
+        <p id="approval-summary"></p>
+        <dl id="approval-fields"></dl>
+        <div class="approval-actions">
+          <button type="button" id="approve">Approve submission</button>
+          <button type="button" class="secondary" id="reject">Decline</button>
+          <span><kbd>Enter</kbd> Approve</span>
+        </div>
+      </section>
+      <p id="notice" role="alert" hidden></p>
+      <section class="activity" aria-labelledby="activity-heading">
+        <h2 id="activity-heading">Activity</h2>
+        <p id="idle-log">The agent’s steps will appear here as it works.</p>
+        <ol id="log" role="log" aria-label="Agent activity"></ol>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
