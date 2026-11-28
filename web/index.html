@@ -21,6 +21,7 @@
       <button type="button" id="start">Start application</button>
       <button type="button" class="secondary" id="pause" disabled>Pause</button>
       <button type="button" class="secondary danger" id="cancel" disabled>Cancel</button>
+      <button type="button" class="secondary" id="repeat" disabled>Repeat last line</button>
       <label class="toggle"><input type="checkbox" id="mute"> Mute voice</label>
     </div>
   </header>
@@ -104,7 +105,7 @@
       </section>
 
       <section class="panel activity" aria-labelledby="activity-heading">
-        <h2 id="activity-heading">Narration</h2>
+        <h2 id="activity-heading" tabindex="-1">Narration</h2>
         <p class="muted" id="idle-log">Each step the agent reports is captioned here, with its time.</p>
         <ol id="log" role="log" aria-label="Agent activity"></ol>
       </section>
@@ -148,6 +149,7 @@
           <a id="replay" target="_blank" rel="noopener noreferrer" hidden>Replay the application ↗</a>
           <a id="verifier-replay" target="_blank" rel="noopener noreferrer" hidden>Replay the verifier ↗</a>
         </div>
+        <button type="button" class="secondary" id="download-receipt">Download receipt (.json)</button>
       </div>
     </section>
   </main>
