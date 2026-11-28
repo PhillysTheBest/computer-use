@@ -5,6 +5,11 @@ const path = require("node:path")
 const { test } = require("node:test")
 const { chromium } = require("playwright")
 
+const screenshot = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=",
+  "base64"
+)
+
 const assets = {
   "/": ["index.html", "text/html"],
   "/web/style.css": ["style.css", "text/css"],
@@ -24,6 +29,15 @@ test("dashboard captions and speaks intents and sends controls to the contracted
       events = response
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" })
       emit("status", { state: "idle", session_id: null })
+      return
+    }
+    if (request.url === "/api/tts") {
+      request.resume()
+      response.writeHead(503).end()
+      return
+    }
+    if (request.url === "/api/screen/1") {
+      response.writeHead(200, { "Content-Type": "image/png" }).end(screenshot)
       return
     }
     if (request.method === "POST") {
@@ -53,6 +67,7 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   const browser = await chromium.launch({ channel: "chrome" })
   t.after(() => browser.close())
   const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
   await page.addInitScript(() => {
     window.spoken = []
     Object.defineProperty(window, "speechSynthesis", {
@@ -67,25 +82,31 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   })
 
   await page.goto(`http://127.0.0.1:${server.address().port}`)
-  await page.getByRole("button", { name: "Start demo application" }).click()
+  await page.getByRole("button", { name: "Start application" }).click()
   await page.getByText("Filling the application").waitFor()
-  await page.locator("h1").click()
+  await page.locator("#screen-heading").click()
   await page.keyboard.press("Space")
   await page.getByText("Paused", { exact: true }).waitFor()
   await page.keyboard.press("Space")
   await page.getByText("Filling the application").waitFor()
 
+  emit("screen", { step: 1, url: "/api/screen/1", page: "https://example.test/form/index.html" })
+  await page.getByRole("img", { name: "Live screenshot of the agent's browser" }).waitFor()
+  await page.getByText("example.test/form/index.html", { exact: true }).waitFor()
+
   const intents = ["Opening the form", "Filling name", "Filling email", "Filling phone"]
   for (const [step, text] of [...intents, intents.at(-1)].entries()) {
     emit("narration", { text, step })
   }
-  await page.getByText("Filling phone", { exact: true }).waitFor()
-  assert.equal(await page.getByText("Filling phone", { exact: true }).count(), 1)
+  const phoneCaption = page.getByRole("log").getByText("Filling phone", { exact: true })
+  await phoneCaption.waitFor()
+  assert.equal(await phoneCaption.count(), 1)
+  await page.waitForFunction(() => window.spoken.length === 1)
   assert.deepEqual(await page.evaluate(() => window.spoken), ["Opening the form"])
-  await page.evaluate(() => {
-    window.finishedSpeaking()
-    window.finishedSpeaking()
-  })
+  await page.evaluate(() => window.finishedSpeaking())
+  await page.waitForFunction(() => window.spoken.length === 2)
+  await page.evaluate(() => window.finishedSpeaking())
+  await page.waitForFunction(() => window.spoken.length === 3)
   assert.deepEqual(await page.evaluate(() => window.spoken), ["Opening the form", "Filling email", "Filling phone"])
 
   emit("status", { state: "asking", session_id: "demo" })
@@ -95,24 +116,25 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   await page.getByLabel("Your answer").waitFor({ state: "hidden" })
   emit("status", { state: "approving", session_id: "demo" })
   const approval = { call_id: "a1", summary: "Eight fields are ready", fields: [], fingerprint: "sha256:demo" }
+  const approvalHeading = page.getByRole("heading", { name: "Approve this exact page?" })
   emit("approval", approval)
-  await page.getByRole("heading", { name: "Review before submitting" }).waitFor()
+  await approvalHeading.waitFor()
   await page.keyboard.press("Escape")
-  await page.getByRole("heading", { name: "Review before submitting" }).waitFor({ state: "hidden" })
+  await approvalHeading.waitFor({ state: "hidden" })
 
   emit("approval", { ...approval, call_id: "a2" })
-  await page.getByRole("heading", { name: "Review before submitting" }).waitFor()
-  await page.getByLabel("Change the review page").check()
-  await page.getByRole("button", { name: "Approve submission" }).waitFor()
-  await page.getByRole("heading", { name: "Review before submitting" }).focus()
+  await approvalHeading.waitFor()
+  await page.getByRole("checkbox", { name: "Demo: change the page after it was read" }).check()
+  await page.waitForFunction(() => !document.getElementById("approve").disabled)
+  await approvalHeading.focus()
   await page.keyboard.press("Enter")
-  await page.getByRole("heading", { name: "Review before submitting" }).waitFor({ state: "hidden" })
+  await approvalHeading.waitFor({ state: "hidden" })
   emit("approval_result", { approved: false, reason: "page changed after approval was asked" })
   await page.getByRole("alert").filter({ hasText: "page changed" }).waitFor()
   emit("approval", { ...approval, call_id: "a3", fingerprint: "sha256:changed" })
-  await page.getByRole("heading", { name: "Review before submitting" }).waitFor()
+  await approvalHeading.waitFor()
   await page.keyboard.press("Enter")
-  await page.getByRole("heading", { name: "Review before submitting" }).waitFor({ state: "hidden" })
+  await approvalHeading.waitFor({ state: "hidden" })
   emit("status", { state: "running", session_id: "demo" })
   await page.getByText("Filling the application").waitFor()
   await page.keyboard.press("Escape")
@@ -139,8 +161,8 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   assert.equal(await page.getByText("1 from CV, 1 from you, 1 blank").count(), 1)
   assert.equal(await page.getByText("f4 · cv:line 6").count(), 1)
   assert.equal(await page.getByText("Verifier saw a blank field").count(), 1)
-  assert.equal(await page.getByRole("link", { name: "Open verifier replay" }).getAttribute("href"), receipt.verifier_replay_url)
-  assert.equal(await page.getByRole("link", { name: "Open application replay" }).getAttribute("href"), receipt.replay_url)
+  assert.equal(await page.getByRole("link", { name: "Replay the verifier" }).getAttribute("href"), receipt.verifier_replay_url)
+  assert.equal(await page.getByRole("link", { name: "Replay the application" }).getAttribute("href"), receipt.replay_url)
 
   assert.deepEqual(posts, [
     ["/api/run", {}],
