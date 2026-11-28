@@ -150,3 +150,28 @@ def test_cancel_stops_waiting(events):
     assert gate.ask_user_impl("salary", "Expected salary?", timeout=30) == {"answer": ""}
     assert gate.request_approval_impl("x", [], timeout=30) == {"approved": False, "reason": "run cancelled"}
     assert time.time() - t0 < 2
+
+
+def test_gate_shares_the_bare_events_module():
+    # main.py and verifier.py do `import events`; the gate must use that same module, not a second copy
+    import events
+
+    assert sys.modules["events"] is events
+    assert gate.events is events
+
+
+def test_reset_releases_blocked_tools_and_new_run_asks_again(events):
+    t1, out1 = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
+    wait_for(events, "question")
+    t2, out2 = run_in_thread(gate.request_approval_impl, "x", [])
+    wait_for(events, "approval")
+    gate.reset()
+    t1.join(2)
+    t2.join(2)
+    assert out1["r"] == {"answer": ""}
+    assert out2["r"] == {"approved": False, "reason": "run reset"}
+    # the blank answer from the old run is not cached into the new one
+    events.clear()
+    t3, _ = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?", 0.3)
+    assert wait_for(events, "question")["field"] == "salary"
+    t3.join(2)
