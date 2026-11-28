@@ -66,3 +66,6 @@ Report format: `STATUS: <task> <done|blocked|in progress>` / `EVIDENCE:` / `NOT 
 
 ## 11. More detail
 `docs/handoff-index.md`, `docs/product-layout.md`, `docs/orchestrator-handoff.md`, `docs/judging-criteria.md`, `docs/event-brief.md`, `AGENTS.md`, and `data/hackathon_winners_v3.json` (181 past winners).
+
+## 12. Datasets, reference projects and where to get code
+Read `docs/reference-sources.md` now. Summary: the winners dataset is `data/hackathon_winners_v3.json` (181 rows); clone reference repos into the gitignored `reference/` folder (H demos repo first, then JobAgent); read each LICENSE and log it in `docs/reuse-log.md` before porting anything; edit only copies inside our owned paths (`server/`, `web/`, `testform/`, `data/`), never inside `reference/`; ideas are free, code only with a clear licence. Install the official `hai-agents` skill so SDK code is correct.
