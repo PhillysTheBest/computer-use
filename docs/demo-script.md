@@ -1,31 +1,32 @@
 # Demo script
 
-This is the operator runbook. The pitch wording and the submission text live in `docs/submission.md` (T12/T13). A full live run takes about 3 minutes (filler about 2 min, plus the human's question and approval, plus the verifier, capped at 90 s). So the 60-second judge view is the recorded run, cut at the beats below, and the live run is optional.
-
-## Before the demo (T-10 min)
-1. `.env` has `HAI_API_KEY` and `PUBLIC_BASE_URL`, plus `ELEVENLABS_API_KEY` for the better voice.
-2. Start the server with `python -m uvicorn --app-dir server main:app --port 8000` and the tunnel with `cloudflared tunnel --url http://localhost:8000`. Put the tunnel URL in `PUBLIC_BASE_URL` and restart the server. (Or use the one-command script from PR #38 once it is merged.)
-3. Check the H quota: `curl -H "Authorization: Bearer $HAI_API_KEY" https://agp.eu.hcompany.ai/api/v2/sessions/quota`. At least 2 sessions must be free (filler, then verifier).
-4. Open `http://localhost:8000/` and confirm the dashboard shows `idle`. Open the backup video and the replay link in other tabs.
+## Before going on stage (5 min)
+1. `HAI_API_KEY` in `.env`; `GET /sessions/quota` shows at least 2 free slots.
+2. Start the server and the tunnel; open the dashboard at `$PUBLIC_BASE_URL/`.
+3. One warm-up run to the receipt, then reload the dashboard.
+4. Have open in tabs: the backup recording, and the replay link of the last clean run.
 
 ## The 60-second judge view
-| Time | On screen | What the judge hears or sees | Proves (judging criterion) |
-|---|---|---|---|
-| 0-8 s | Dashboard, press Run | "Opening the application form." The live agent screen appears | computer use on a real browser (25%) |
-| 8-20 s | Agent fills fields; log lines with fact ids | one spoken line per step; the pointer-only date picker gets done | technical execution (25%), UX (10%) |
-| 20-26 s | Press Space, then Space again | the narration stops, the state shows `paused`, then it resumes | user control (10%) |
-| 26-34 s | Question panel: "Do you have the right to work in the UK?" | the agent waits; answer by keyboard | honest: asks rather than guesses (20%) |
-| 34-44 s | Review page, approval panel: "8 fields: 6 from CV, 1 from you, 1 blank. Approve?" | flip the tamper switch, and the approval is refused with "page changed"; the agent asks again | approval tied to the exact screen (originality, 15%) |
-| 44-50 s | Press Enter to approve, then the confirmation with VA-XXXXXX | submit allowed only now | reliability (25%) |
-| 50-60 s | Receipt table: field, value, source (`f4 · cv:line 6`, `Told by you`, `Kubernetes not claimed`), Verified | a second read-only session checked every value; replay link | verification (25%), demo (5%) |
+| Time | Do | Say / they see |
+|---|---|---|
+| 0-8 s | Dashboard on screen. | "Long job forms lock people out. Agents make it worse for blind and keyboard users: 78% of tasks done by default, 28% with a magnifier (CHI 2026, A11y-CUA)." |
+| 8-20 s | Press Run. | The live cloud browser opens our test form. Each step is spoken and captioned: "Filling full name from CV line 1." |
+| 20-30 s | Wait for the question. | "Right to work in the UK? It is not in your CV." Answer by keyboard. The log shows it saved as told by you. |
+| 30-38 s | Press Space, then Space again. | The agent pauses mid-form (no narration) and resumes. |
+| 38-50 s | At the approval panel, flip the tamper switch, then press Enter. | "8 fields: ... Approve?" The page changed, so the approval is cancelled and the agent asks again. Turn tamper off, press Enter. |
+| 50-60 s | Wait for the receipt. | A second, read-only session reads the confirmation back. Receipt: every field, its source, checked, and the replay link. "Every answer sourced, every step heard, every result checked." |
 
-## Fallbacks
-- **H slow or down, or quota full:** play the backup recording from `video/`, then open the public replay link (e.g. https://agp.eu.hcompany.ai/share/api/v1/trajectories/99bf3d0a-d939-4fa9-ae59-532b2ad9a7c1).
-- **Tunnel dies:** restart cloudflared, update `PUBLIC_BASE_URL`, restart the server, and press Run again.
-- **The agent gets stuck:** press Esc (state `cancelled`), then Run again. Each run starts with a clean gate.
-- **No ElevenLabs key:** browser speech is used automatically.
+## If live services fail
+- Tunnel or H down: play the backup recording; open the public replay link (no login needed).
+- Run stuck: Esc cancels the session; start a new run (one active run at a time).
+- No ElevenLabs key: browser speech reads the same lines.
 
 ## Evidence to show if asked
-- Tests: `scripts/check.sh` (pytest for server, gate, verifier and fingerprint; node tests for web and testform; schema checks).
-- Live runs: VA-PSYSVV with 8/8 checked (filler 99bf3d0a, verifier 66999738); three in a row VA-OK16HN, VA-8BHLU0, VA-GDSRGJ; tamper refused (session 49d5c630).
-- Honest limits: the test form is ours; a real public form is a stretch and is always stopped before submit; the accessibility figures come from the A11y-CUA paper, not from our own testing.
+- Replay of a full run: https://agp.eu.hcompany.ai/share/api/v1/trajectories/99bf3d0a-d939-4fa9-ae59-532b2ad9a7c1
+- Three clean runs in a row (VA-OK16HN, VA-8BHLU0, VA-GDSRGJ, 8/8 checked each) and a tamper pass.
+- `pytest server/tests` and `scripts/check.sh` on the submitted commit.
+
+## Likely questions
+- **How is this different from Nori or JobAgent?** Spoken, captioned steps; keyboard pause, cancel and answers; approval bound to the exact page; a separate verifier and receipt.
+- **Does it really submit?** Only our test form, only after an approval that still matches the page. Real forms are stopped before Submit. Fake CV only.
+- **What if the agent misreads a value?** The verifier reads the page independently; a mismatch shows as Unverified with what it saw.

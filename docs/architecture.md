@@ -1,62 +1,66 @@
 # Architecture
 
-Verified Apply runs as one Python process on `:8000` (FastAPI + uvicorn) and two H Agents API sessions. The shapes are binding in `contracts/` (`api.md`, `tools.json`, `form-fields.json`, `facts.json`, `schemas/*`). This page summarises them. It does not replace them.
-
-## Components
-
-| Component | File(s) | Owner | Job |
-|---|---|---|---|
-| Server shell | `server/main.py`, `server/events.py` | P1 | Serves `web/` at `/`, `testform/` at `/form/` and the JSON API at `/api/*`. `events.emit()` fans every event out to `GET /api/stream` (SSE). `events.STATE` holds the run state. |
-| Filler | `server/filler.py`, `server/skills/narrate-and-gate.md`, `server/hai_client.py` | P1 | Starts one H session (`h/web-surfer-pro` model, `h/browser` environment) on `$PUBLIC_BASE_URL/form/index.html` with the facts from `contracts/facts.json`. Turns H step events into `narration`, `field`, `screen` and `live_view` events. Maps Space, Esc and messages to H pause, resume, cancel and `send_message`. |
-| Human gate | `server/gate.py`, `server/fingerprint.py` | P2 | The two local tools `ask_user` and `request_approval`. They run in our process and block the H session until the human answers. Also: page-state fingerprint, single-use approval, tamper switch, `submit-allowed` and the stored submission. |
-| Verifier | `server/verifier.py` | P3 | After an approved submit, starts a second read-only H session (text mode) on `/form/confirmation.html`. It reads every field back as structured output, and the server joins that with the filler's field records into the receipt. |
-| Voice | `server/tts.py` | PR #35 | `/api/tts` proxies ElevenLabs when `ELEVENLABS_API_KEY` is set. Without it, the browser's own speech is used. |
-| Screen | `web/` (`app.mjs`, `narration.mjs`, `receipt.mjs`) | P4 (`receipt.*` P3) | Step log with captions, speech, question prompt, approval panel, keyboard control (Space, Esc, Enter), live agent screen and receipt table. |
-| Test form | `testform/` | P4 | A 3-page form (form, review, confirmation) with traps: an unlabelled continue button, a pointer-only date picker, a field the CV cannot answer, and the tamper switch. Posts page-state on every load and change. |
-
-## Data flow (one run)
+One Python process (`server/`, FastAPI on :8000) serves the dashboard (`web/`), the test form (`testform/` at `/form/*`) and the JSON/SSE API (`contracts/api.md`). The H cloud browser cannot reach localhost, so a cloudflared quick tunnel exposes :8000 and the server reads it from `PUBLIC_BASE_URL`.
 
 ```
-web  --POST /api/run-->  filler --start_session(tools=[ask_user, request_approval])--> H session 1 (cloud browser)
-                                                                                         |
-   H browser opens $PUBLIC_BASE_URL/form/index.html (through the cloudflared tunnel)  <--+
-   testform --POST /api/page-state {url, fields}--> gate (fingerprint = sha256(path + sorted name=value))
-   H events --> filler --emit--> narration / field / screen --SSE /api/stream--> web (speech + log)
-
-   field not in the CV:  agent calls ask_user --> gate emits question, state=asking, blocks <=120 s
-                         web POST /api/answer --> gate returns {"answer"} --> agent types it
-   review page:          agent calls request_approval --> gate emits approval {summary, fields, fingerprint}, blocks <=300 s
-                         web POST /api/approve --> gate re-checks the current fingerprint --> {"approved": bool, "reason"}
-   submit:               testform GET /api/submit-allowed --> POST /api/submission (403 unless the fields match the approved page)
-                         gate stores the snapshot with reference VA-XXXXXX
-
-   filler sees approved + session done --> verifier.start_verifier() --> H session 2 (read-only, text mode)
-   confirmation.html renders from GET /api/submission --> verifier reads it --> receipt event + GET /api/receipt
+ user (keyboard, speech)                     H Agents API (cloud)
+        |                                  +--------------------------+
+   web/ dashboard  <-- SSE /api/stream --  |  filler session          |
+        |  POST /api/run|pause|cancel|     |  h/web-surfer-pro        |
+        |  answer|approve|tamper           |  h/browser -> /form/*    |
+        v                                  |  tools: ask_user,        |
+   server/ (one process)                   |         request_approval |
+     main.py    routes, run control        +-----------+--------------+
+     filler.py  starts the filler, tails   |           | page-state, submission
+                events -> narration/field  |           v
+     gate.py    tools block until human;   |    testform/ (via tunnel)
+                fingerprint, submit gate   |           ^
+     verifier.py second read-only session  +-- verifier session (text mode)
+                -> receipt                     reads /form/confirmation.html
+     events.py  STATE + SSE fan-out
+     tts.py     ElevenLabs proxy (optional)
 ```
+
+## Components and owners
+| Component | File(s) | Owner |
+|---|---|---|
+| Run control, SSE, filler, narration | `server/main.py`, `filler.py`, `events.py`, `hai_client.py`, `skills/` | P1 |
+| Human gate: ask_user, approval, fingerprint, tamper, submission | `server/gate.py`, `fingerprint.py` | P2 |
+| Read-only verifier and receipt | `server/verifier.py`, `web/receipt.mjs` | P3 |
+| Dashboard and test form | `web/**`, `testform/**` | P4 |
+| Tunnel, QA, demo, submission | `scripts/**`, `tests/integration/**`, `video/**` | P5 (lead) |
+
+## Data flow of one run
+1. `POST /api/run` resets STATE and the gate, then starts the filler session at `$PUBLIC_BASE_URL/form/index.html` with the facts from `contracts/facts.json` and the narrate-and-gate skill.
+2. The filler tails `get_session_changes` and emits `narration` (at most 12 words), `field` (one record per form field, stored in `STATE["fields"]`), `screen` and `live_view`.
+3. `ask_user` and `request_approval` run in our process inside the SDK's tool loop. They emit `question` / `approval` and block on a `threading.Event` until `POST /api/answer` / `/api/approve` (or timeout, cancel, reset).
+4. The test form posts `page-state` on load and on every change. Approval snapshots the review page's fingerprint; Enter re-checks it. Submit calls `GET /api/submit-allowed`, then `POST /api/submission` (stored in memory, reference `VA-XXXXXX`).
+5. After the filler ends with an approval, `verifier.start_verifier` opens a second session on `/form/confirmation.html` (rendered from `GET /api/submission`), reads every value as text, and joins it with `STATE["fields"]` into the receipt (`contracts/schemas/receipt.schema.json`). `receipt` event, then `done`.
 
 ## Trust boundaries and why each one is there
 
 - **Approval is bound to the screen.** The fingerprint covers the page path and every field value. Any later page-state change voids the approval, and the grant can be used once. `/api/submission` also refuses fields that differ from the approved page. The tamper switch on the review page demonstrates this live.
-- **The approval panel shows the page, not the agent.** The values shown come from the review page's own page-state, not from the agent's account of them (PR #40, pending merge).
+- **The approval panel shows the page, not the agent.** The values shown come from the review page's own page-state, not from the agent's account of them (PR #40).
 - **Real forms are never submitted.** On a job-URL run (T14 stretch) no page-state arrives and `STATE["job_url"]` is not the test form, so `request_approval` always answers not approved and tells the agent to stop (PR #41, pending merge).
 - **Facts only.** The skill forbids typing anything in `not_claimed`. Every field record has a `source`: a fact id, `user` or `blank`. The receipt shows the CV line, or "not claimed" (PR #43, pending merge).
 - **A separate verifier.** The receipt's `checked` is true only if a second, read-only session read the same value. `submitted` is true only if the confirmation page shows the reference the gate stored.
-- **Cancel.** Esc sets `STATE["cancelled"]`, which releases any blocked gate tool at once, and cancels the H session. The verifier's session is interrupted too (PR #39, pending merge).
+- **Cancel.** Esc sets `STATE["cancelled"]`, which releases any blocked gate tool at once, and cancels the H session. The verifier's session is interrupted too (PR #39).
 
 ## External dependencies and fallbacks
-
-| Dependency | Used for | Fallback |
-|---|---|---|
-| H Agents API (`agp.eu.hcompany.ai`, `HAI_API_KEY`) | filler and verifier sessions, Agent View replay links | recorded backup run plus its public replay link |
-| cloudflared quick tunnel (`PUBLIC_BASE_URL`) | the H cloud browser must reach our test form | restart the tunnel and update `.env` |
-| ElevenLabs (`ELEVENLABS_API_KEY`, optional) | narration voice | browser `speechSynthesis` |
-
-Limits: 3 concurrent H sessions per account. A run uses at most 2 (filler, then verifier). The filler gives H `max_time_s=900`. The tools run inside the SDK's wait loop, so one human pause must fit inside that time.
+| Dependency | Fallback |
+|---|---|
+| H Agents API, 3 concurrent sessions per account | One filler + one verifier per run; each runner cancels its session when done (pro settles as idle and would hold a slot). Verifier retries once on a transient failure. |
+| Custom tools holding a run open | Confirmed live. Fallback was steering (`send_message`). |
+| Page fingerprint | Fallback: ask again after any page change (used on third-party forms, which post no page-state). |
+| ElevenLabs TTS | Browser speech synthesis. |
+| cloudflared quick tunnel | Restart the tunnel and set the new `PUBLIC_BASE_URL`; the fingerprint uses the path only, so the host does not matter. |
+| Live demo | Recorded backup run plus the public replay link. |
 
 ## Known limitations (14:30)
 
-- Esc very early in a run (before the cloud browser has booted) can leave the H session running. Found by #19 QA (session d7ce4b83). This is a P1 fix and is still open.
+- Esc very early in a run (before the cloud browser has booted) can leave the H session running. Found by #19 QA (session d7ce4b83). Fix in PR #54 (P1), pending merge.
 - State lives in memory and holds one run at a time. A server restart loses the latest submission and receipt.
 - The job-URL stretch fills a real form but stops before submit and skips the receipt.
 
-Cross-cutting decisions are recorded in `docs/decisions/` and on the board (issue #7).
+## Decisions
+Cross-cutting decisions live in `docs/decisions/`. Contracts (`contracts/`) are changed only by the lead.
