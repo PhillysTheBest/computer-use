@@ -220,3 +220,19 @@ def test_start_verifier_stops_when_run_leaves_verifying(monkeypatch):
     _run_verifier(monkeypatch, observe, before_thread=lambda fake: box.update(fake=fake))
     assert seen == {"before": False, "after": True}
     assert verifier._latest is None
+
+
+def test_provenance_follows_facts_file(tmp_path, monkeypatch):
+    """With the user's own CV (FACTS_FILE), receipt rows cite its lines, not the fake CV's."""
+    import json as _json
+
+    import verifier as _v
+
+    own = {"candidate": "Own", "facts": [{"id": "f1", "field": "full_name", "text": "Sam", "value": "Sam",
+                                          "source": "own-cv:line 9"}], "not_claimed": []}
+    path = tmp_path / "facts.json"
+    path.write_text(_json.dumps(own))
+    monkeypatch.setenv("FACTS_FILE", str(path))
+    assert _v._source_text("full_name", "Sam", "f1") == "own-cv:line 9"
+    monkeypatch.setenv("FACTS_FILE", "")
+    assert _v._source_text("full_name", "Alex Rivera", "f1") == "cv:line 1"
