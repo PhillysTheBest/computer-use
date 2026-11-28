@@ -22,6 +22,7 @@ from typing import Any, Callable
 import httpx
 import pydantic
 
+import cvstore
 import events
 from hai_client import REPO_ROOT, make_client
 
@@ -125,6 +126,8 @@ def build_task(start_url: str, facts: dict) -> str:
     asked = {_label_key(f["label"]) for f in ask}
     never = [item for item in facts.get("not_claimed", []) if _label_key(item) not in asked]
     lines += ["", "NOT CLAIMED (never enter these, do not ask): " + "; ".join(never)]
+    if cvstore.saved_cv():
+        lines += ["", f"CV FILE: if the form has a CV/resume upload, upload the file at {cvstore.REMOTE_PATH} (a file input or an Attach/Upload button). Never upload any other file."]
     lines += [
         "",
         "Steps: fill each field on the form, continue to the review page, call request_approval with",
@@ -544,6 +547,7 @@ class FillerRun:
                 queue=False,
             )
             self.handle = handle
+            self._send_cv(client, handle)
             if self._cancelled:  # Esc while the session was being created: stop it, narrate nothing
                 self._cancel_until_stopped(handle)
                 self._wait(handle)
@@ -572,6 +576,20 @@ class FillerRun:
                 return
             events.emit("error", message=f"{type(exc).__name__}: {_short(str(exc), 200)}")
             events.emit("status", state="failed")
+
+    def _send_cv(self, client: Any, handle: Any) -> None:
+        """Put the user's saved CV PDF on the cloud browser; the task text tells the agent to upload it."""
+        found = cvstore.saved_cv()
+        if not found:
+            return
+        try:
+            import base64
+
+            client.session_files.write_file(handle.id, path=cvstore.REMOTE_PATH,
+                                            content_base64=base64.b64encode(found[1]).decode())
+        except Exception as exc:  # the run still works without the upload
+            events.emit("narration", text="I could not copy your CV to the browser, so I will skip the upload", step=0)
+            print(f"cv upload failed: {type(exc).__name__}: {_short(str(exc), 200)}")
 
     def _wait(self, handle: Any) -> Any:
         for attempt in range(1, _MAX_POLL_RETRIES + 1):

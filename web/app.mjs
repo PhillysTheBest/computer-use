@@ -570,6 +570,34 @@ if (!Recognition) {
   })
 }
 
+const cvStatus = byId("cv-status")
+const cvForget = byId("cv-forget")
+function showCv(info) {
+  cvStatus.textContent = info.saved
+    ? `Saved: ${info.name}. Every run uploads it to the form automatically.`
+    : "Upload it once. Every run then uploads it to the form for you."
+  cvForget.hidden = !info.saved
+}
+fetch("/api/cv").then(r => r.json()).then(showCv).catch(() => {})
+byId("cv-file").addEventListener("change", async event => {
+  const file = event.target.files[0]
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) { cvStatus.textContent = "That file is over 5 MB."; return }
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  const response = await fetch("/api/cv", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: file.name, content_base64: btoa(binary) })
+  })
+  if (response.ok) showCv(await response.json())
+  else cvStatus.textContent = (await response.json().catch(() => ({}))).detail || "Could not save the CV."
+})
+cvForget.addEventListener("click", async () => {
+  showCv(await (await fetch("/api/cv", { method: "DELETE" })).json())
+})
+
 document.addEventListener("keydown", event => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
   if (event.key === "Escape") {
