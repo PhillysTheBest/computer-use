@@ -68,7 +68,9 @@ class FillResult(pydantic.BaseModel):
 # ---------------------------------------------------------------- facts, skill, prompt
 
 
-def load_facts(path: Path = FACTS_PATH) -> dict:
+def load_facts(path: Path | None = None) -> dict:
+    # FACTS_FILE (e.g. user-cv/facts.json, gitignored) swaps the fake CV for the user's own facts.
+    path = path or Path(os.getenv("FACTS_FILE") or FACTS_PATH)
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 

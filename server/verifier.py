@@ -37,12 +37,20 @@ _form_fields = json.loads(_contract.read_text())["fields"]
 _labels = {f["label"]: f["name"] for f in _form_fields}
 _labels["Skills"] = "skills"
 _field_labels = {f["name"]: f["label"] for f in _form_fields}
-_facts = json.loads((_contract.parent / "facts.json").read_text(encoding="utf-8-sig"))
+_FACTS_PATH = _contract.parent / "facts.json"
+
+
+def _facts_data():
+    """The same facts the filler used: FACTS_FILE (the user's own CV, gitignored) else the fake CV.
+    Read per receipt, so a FACTS_FILE set after import still gives the right CV lines."""
+    path = Path(os.getenv("FACTS_FILE") or _FACTS_PATH)
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def _source_text(field, value, source):
     """Provenance for one receipt row: the CV line of its fact, and anything this field's label
     asks for that the CV does not claim (Nori's "not claimed"). None when there is nothing to add."""
+    _facts = _facts_data()
     label = _field_labels.get(field, field).casefold()
     typed = str(value).casefold()
     unclaimed = [item for item in _facts.get("not_claimed", [])
