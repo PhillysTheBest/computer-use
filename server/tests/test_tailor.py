@@ -71,3 +71,29 @@ def test_complete_without_key_raises(monkeypatch):
         assert False, "expected LLMUnavailable"
     except llm.LLMUnavailable:
         pass
+
+
+def test_llm_draft_with_invented_metrics_is_discarded(monkeypatch):
+    # XYZ bullets invite numbers; the CV has none, so a new number is an invented claim.
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k:
+                        "- Led a team of 5 and cut API latency by 40% using Python, SQL. (Rivera, 2026, cv:line 6) [f4]")
+    out = tailor.tailor(FACTS, JOB, year=2026)
+    assert out["used_llm"] is False and "40%" not in out["cv_markdown"] + out["cover_letter"]
+    assert tailor._invented_numbers("cv:line 6 [f4] 2026 07700 900123", FACTS, 2026) == []
+
+
+def test_job_title_naming_a_banned_skill_is_not_a_claim(monkeypatch):
+    job = {**JOB, "title": "Kubernetes Platform Engineer"}
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k:
+                        "I am applying for the Kubernetes Platform Engineer role with Python [f6] (Rivera, 2026, cv:line 10).")
+    out = tailor.tailor(FACTS, job, year=2026)
+    assert out["used_llm"] is True  # used to be discarded whenever the title held a banned term
+    assert tailor._violates("Expert in Kubernetes. Kubernetes Platform Engineer role", FACTS, ["Kubernetes"], job)  # a real claim is still caught
+
+
+def test_empty_candidate_name_does_not_crash(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: False)
+    out = tailor.tailor({**FACTS, "candidate": ""}, JOB, year=2026)
+    assert "## References (Harvard)" in out["cv_markdown"]
