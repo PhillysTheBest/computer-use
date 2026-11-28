@@ -25,3 +25,14 @@ test("events without a timestamp are never dropped", () => {
   assert.equal(accept('{"type":"status"}', undefined), true)
   assert.equal(accept('{"type":"status"}', undefined), true)
 })
+
+test("an event that arrives with an older timestamp than the last one is still shown", () => {
+  // server/events.py stamps ts before its lock and delivers after it, so two threads can
+  // hand the browser a later-stamped event first. Both must be kept.
+  const accept = createReplayFilter()
+  const later = ev("2026-11-28T15:00:00.105Z", "Filling email")
+  const earlier = [JSON.stringify({ type: "question", ts: "2026-11-28T15:00:00.104Z", call_id: "q1" }), "2026-11-28T15:00:00.104Z"]
+  assert.equal(accept(...later), true)
+  assert.equal(accept(...earlier), true, "the out-of-order question was dropped")
+  assert.equal(accept(...earlier), false, "a replayed copy is still dropped")
+})
