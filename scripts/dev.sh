@@ -4,9 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 python=${PYTHON:-python}
-origin=http://127.0.0.1:8000
+port=${VERIFIED_APPLY_PORT:-8000}
+origin="http://127.0.0.1:$port"
 if curl --silent --output /dev/null --max-time 2 "$origin"; then
-  echo "Port 8000 already has an HTTP server" >&2
+  echo "Port $port already has an HTTP server. Set VERIFIED_APPLY_PORT to use another port." >&2
   exit 1
 fi
 
@@ -58,7 +59,7 @@ PY
 
 echo "Dashboard $origin"
 echo "Public test form $PUBLIC_BASE_URL/form/index.html"
-"$python" -m uvicorn server.main:app --host 127.0.0.1 --port 8000 &
+"$python" -m uvicorn server.main:app --host 127.0.0.1 --port "$port" &
 server_pid=$!
 # Exit if either half of the demo stops.
 while kill -0 "$server_pid" 2>/dev/null && kill -0 "$tunnel_pid" 2>/dev/null; do
