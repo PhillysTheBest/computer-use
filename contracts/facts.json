@@ -48,6 +48,31 @@
       "text": "Python, SQL",
       "value": "Python, SQL",
       "source": "cv:line 10"
+    },
+    {
+      "id": "f7",
+      "kind": "location",
+      "field": "city",
+      "text": "Based in London",
+      "value": "London",
+      "source": "cv:line 4"
+    },
+    {
+      "id": "f8",
+      "kind": "location",
+      "field": "country",
+      "text": "United Kingdom",
+      "value": "United Kingdom",
+      "source": "cv:line 5"
+    },
+    {
+      "id": "f9",
+      "kind": "education",
+      "field": "education",
+      "text": "BSc Computer Science, University of Exampleshire, 2022 to 2025",
+      "value": "BSc Computer Science",
+      "school": "University of Exampleshire",
+      "source": "cv:line 8"
     }
   ],
   "not_claimed": [
