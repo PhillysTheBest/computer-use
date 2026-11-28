@@ -28,7 +28,16 @@ const narrator = createNarrator({
     return utterance
   }
 })
-mute.addEventListener("change", () => narrator.setMuted(mute.checked))
+const repeat = byId("repeat")
+let lastLine // the newest line that was spoken live, for Repeat
+let currentReceipt // exactly what the server sent, for Download
+mute.addEventListener("change", () => {
+  narrator.setMuted(mute.checked)
+  repeat.disabled = mute.checked || !lastLine
+})
+repeat.addEventListener("click", () => {
+  if (lastLine && !mute.checked) narrator.enqueue(lastLine)
+})
 
 const states = {
   idle: "Ready to start",
@@ -60,7 +69,10 @@ async function loadReceipt() {
     const response = await fetch("/api/receipt", { cache: "no-store" })
     if (!response.ok) return
     const receipt = await response.json()
-    if (version === receiptVersion) showReceipt(receipt)
+    if (version === receiptVersion) {
+      currentReceipt = receipt
+      showReceipt(receipt)
+    }
   } catch {
     // A completed run can also deliver its receipt through the stream.
   }
@@ -214,6 +226,8 @@ function caption(text, ts, live = true) {
   screenCaption.textContent = text
   screenCaption.hidden = false
   narrator.enqueue(text)
+  lastLine = text
+  repeat.disabled = mute.checked
 }
 
 function displayFields(fields) {
@@ -297,6 +311,7 @@ function handleEvent(event) {
       break
     case "receipt":
       receiptVersion++
+      currentReceipt = event.receipt
       showReceipt(event.receipt)
       break
     case "error":
@@ -396,6 +411,9 @@ start.addEventListener("click", () => {
   liveView.hidden = true
   tamper.checked = false
   resetRun()
+  lastLine = undefined
+  repeat.disabled = true
+  currentReceipt = undefined
   post("run")
 })
 // Pause and Cancel show their pending state at once; the status event from the server replaces it.
@@ -426,13 +444,35 @@ byId("answer-form").addEventListener("submit", async event => {
   const callId = questionId
   if (callId && await post("answer", { call_id: callId, answer: answer.value.trim() }) && questionId === callId) {
     closeQuestion()
+    returnFocus()
   }
+})
+
+// After a question or review closes, focus the narration heading, not the body. Not a button:
+// Space on a focused button would press it, and Space here should still pause.
+function returnFocus() {
+  if (document.activeElement === document.body || document.activeElement?.closest("[hidden]")) {
+    byId("activity-heading").focus()
+  }
+}
+
+byId("download-receipt").addEventListener("click", () => {
+  if (!currentReceipt) return
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentReceipt, null, 2)], { type: "application/json" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = "verified-apply-receipt.json"
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 })
 
 async function resolveApproval(approved) {
   const callId = approvalId
   if (callId && await post("approve", { call_id: callId, approved }) && approvalId === callId) {
     closeApproval()
+    returnFocus()
   }
 }
 
