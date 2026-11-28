@@ -1,5 +1,6 @@
 import { createElevenLabsVoice, createNarrator } from "./narration.mjs"
 import { showReceipt } from "./receipt.mjs"
+import { createReplayFilter } from "./replay.mjs"
 
 const byId = id => document.getElementById(id)
 const start = byId("start")
@@ -48,6 +49,7 @@ let state = "idle"
 let questionId
 let approvalId
 let requestPending = false
+let cancelRequested = false // set on Cancel, until the server confirms or refuses it
 let connected = false
 let lastIntent
 let receiptVersion = 0
@@ -70,18 +72,23 @@ function setNotice(message) {
 }
 
 function updateControls() {
-  start.disabled = !connected || requestPending || !terminal.has(state)
+  const busy = !connected || requestPending
+  start.disabled = busy || !terminal.has(state)
   byId("read-job").disabled = start.disabled
   jobUrl.readOnly = requestPending
   byId("use-demo-job").disabled = requestPending
-  pause.disabled = !connected || requestPending || !pausable.has(state)
+  pause.disabled = busy || cancelRequested || !pausable.has(state)
   pause.textContent = state === "paused" ? "Resume" : "Pause"
-  cancel.disabled = !connected || requestPending || terminal.has(state)
-  tamper.disabled = !connected || requestPending || state !== "approving"
+  cancel.disabled = busy || cancelRequested || terminal.has(state)
+  tamper.disabled = busy || cancelRequested || state !== "approving"
+  // A pending cancel freezes the approval and answer controls, so nothing is approved on the way out.
   for (const button of [byId("approve"), byId("reject"), byId("answer-form").querySelector("button")]) {
-    button.disabled = !connected || requestPending
+    button.disabled = busy || cancelRequested
   }
 }
+
+// Late events after a cancel are still logged, but not spoken and not shown as live progress.
+const silenced = () => cancelRequested || state === "cancelled" || state === "failed"
 
 function closeQuestion() {
   questionId = undefined
@@ -177,8 +184,10 @@ function resetRun() {
 function setState(next) {
   if (!Object.hasOwn(states, next)) return
   state = next
-  statusNode.textContent = states[state]
+  statusNode.textContent = states[state] // replaces any "Pausing…" / "Cancelling…"
   byId("status-pill").dataset.state = state
+  if (state === "starting" || terminal.has(state)) cancelRequested = false
+  if (state === "paused") narrator.clear()
   if (terminal.has(state)) {
     closeQuestion()
     closeApproval()
@@ -187,7 +196,7 @@ function setState(next) {
   updateControls()
 }
 
-function caption(text, ts) {
+function caption(text, ts, live = true) {
   if (!text) return
   const timestamp = new Date(ts)
   const time = document.createElement("time")
@@ -201,6 +210,7 @@ function caption(text, ts) {
   log.append(row)
   byId("idle-log").hidden = true
   if (wasAtBottom) log.scrollTop = log.scrollHeight
+  if (!live) return
   screenCaption.textContent = text
   screenCaption.hidden = false
   narrator.enqueue(text)
@@ -237,9 +247,9 @@ function handleEvent(event) {
       break
     case "narration": {
       const line = event.text.trim()
-      if (line !== lastIntent) caption(line, event.ts)
+      if (line !== lastIntent) caption(line, event.ts, !silenced())
       lastIntent = line
-      setStep(event.step)
+      if (!silenced()) setStep(event.step)
       break
     }
     case "screen":
@@ -250,6 +260,10 @@ function handleEvent(event) {
       break
     case "question":
       if (questionId === event.call_id) break
+      if (state === "cancelled" || state === "failed") {
+        caption(event.question, event.ts, false)
+        break
+      }
       questionId = event.call_id
       byId("question").textContent = event.question
       answer.value = ""
@@ -257,10 +271,14 @@ function handleEvent(event) {
       answer.focus()
       lastIntent = undefined
       narrator.clear()
-      caption(event.question, event.ts)
+      caption(event.question, event.ts, !silenced())
       break
     case "approval":
       if (approvalId === event.call_id) break
+      if (state === "cancelled" || state === "failed") {
+        caption(event.summary, event.ts, false)
+        break
+      }
       approvalId = event.call_id
       byId("approval-summary").textContent = event.summary
       displayFields(event.fields)
@@ -268,7 +286,8 @@ function handleEvent(event) {
       byId("approval-heading").focus()
       lastIntent = undefined
       narrator.clear()
-      caption(event.summary, event.ts)
+      caption(event.summary, event.ts, !silenced())
+      updateControls()
       break
     case "approval_result":
       if (!event.approved) setNotice(event.reason || "Approval declined")
@@ -286,6 +305,7 @@ function handleEvent(event) {
   }
 }
 
+const acceptEvent = createReplayFilter()
 const stream = new EventSource("/api/stream")
 stream.onopen = () => {
   connected = true
@@ -294,7 +314,8 @@ stream.onopen = () => {
 }
 stream.onmessage = message => {
   try {
-    handleEvent(JSON.parse(message.data))
+    const event = JSON.parse(message.data)
+    if (acceptEvent(message.data, event.ts)) handleEvent(event)
   } catch {
     setNotice("An agent update could not be read.")
   }
@@ -377,11 +398,24 @@ start.addEventListener("click", () => {
   resetRun()
   post("run")
 })
-pause.addEventListener("click", () => {
-  if (!pause.disabled) post(state === "paused" ? "resume" : "pause")
+// Pause and Cancel show their pending state at once; the status event from the server replaces it.
+pause.addEventListener("click", async () => {
+  if (pause.disabled) return
+  const resuming = state === "paused"
+  if (!resuming) narrator.clear()
+  statusNode.textContent = resuming ? "Resuming…" : "Pausing…"
+  if (!await post(resuming ? "resume" : "pause")) statusNode.textContent = states[state]
 })
-cancel.addEventListener("click", () => {
-  if (!cancel.disabled) post("cancel")
+cancel.addEventListener("click", async () => {
+  if (cancel.disabled) return
+  cancelRequested = true
+  narrator.clear()
+  statusNode.textContent = "Cancelling…"
+  if (!await post("cancel")) {
+    cancelRequested = false
+    statusNode.textContent = states[state]
+    updateControls()
+  }
 })
 tamper.addEventListener("change", async () => {
   const next = tamper.checked

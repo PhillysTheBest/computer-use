@@ -15,7 +15,8 @@ const assets = {
   "/web/style.css": ["style.css", "text/css"],
   "/web/app.mjs": ["app.mjs", "text/javascript"],
   "/web/narration.mjs": ["narration.mjs", "text/javascript"],
-  "/web/receipt.mjs": ["receipt.mjs", "text/javascript"]
+  "/web/receipt.mjs": ["receipt.mjs", "text/javascript"],
+  "/web/replay.mjs": ["replay.mjs", "text/javascript"]
 }
 
 test("dashboard captions and speaks intents and sends controls to the contracted endpoints", async t => {
