@@ -146,7 +146,13 @@ def _wait(event: threading.Event, timeout: float) -> bool:
     return True
 
 
+def _released(pending: "_Pending") -> bool:
+    """True when the run was cancelled or reset() dropped this call: the tool must not touch the status."""
+    return bool(STATE.get("cancelled")) or GATE.calls.get(pending.call_id) is not pending
+
+
 def _key(tool: str, args: dict) -> str:
+    args = {**args, "_session": STATE.get("session_id")}  # never reuse a call across runs
     raw = json.dumps({"tool": tool, "args": args}, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
@@ -186,16 +192,17 @@ def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> 
     if is_new:
         emit("question", call_id=pending.call_id, field=field, question=question)
         _set_state("asking")
-    if not _wait(pending.done, timeout):
-        with GATE.lock:
-            if not pending.done.is_set():
-                pending.result = {"answer": ""}
-                pending.done.set()
-                logger.info("ask_user %s timed out; leaving %s blank", pending.call_id, field)
-    if is_new:
-        with GATE.lock:
-            if pending.call_id in GATE.calls:  # not if reset() released us: a new run must ask again
-                GATE.answers[key] = pending.result
+    answered = _wait(pending.done, timeout)
+    with GATE.lock:
+        if not pending.done.is_set() or pending.result is None:
+            pending.result = {"answer": ""}
+            pending.done.set()
+            logger.info("ask_user %s got no answer; leaving %s blank", pending.call_id, field)
+            answered = False
+        released = _released(pending)
+        if is_new and answered and not released:  # cache only a real answer from the human
+            GATE.answers[key] = pending.result
+    if is_new and not released:
         _set_state("running")
     return pending.result
 
@@ -238,8 +245,12 @@ def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_
         pending.result = result
         pending.done.set()
         pending.final.set()
-    emit("approval_result", approved=result["approved"], reason=result["reason"])
-    _set_state("submitting" if result["approved"] else "running")
+        released = _released(pending)
+        dropped = GATE.calls.get(pending.call_id) is not pending  # reset() started a new run
+    if not dropped:
+        emit("approval_result", approved=result["approved"], reason=result["reason"])
+    if not released:  # after Esc or reset() the filler owns the status, so do not flip it back
+        _set_state("submitting" if result["approved"] else "running")
     return result
 
 
@@ -361,14 +372,18 @@ def _new_reference() -> str:
 def post_submission(body: PageStateBody):
     with GATE.lock:
         allowed, reason = _approval_valid()
+        path = url_path(body.url)
+        fields = {k: "" if v is None else str(v) for k, v in body.fields.items()}
+        if allowed and fingerprint(path, fields) != GATE.grant["fingerprint"]:
+            allowed, reason = False, "submitted fields differ from the approved page"
         if not allowed:
             return JSONResponse({"allowed": False, "reason": reason}, status_code=403)
         GATE.grant["used"] = True  # single-use
         GATE.submission = {
             "reference": _new_reference(),
             "submitted_at": datetime.now(timezone.utc).isoformat(),
-            "url": url_path(body.url),
-            "fields": {k: "" if v is None else str(v) for k, v in body.fields.items()},
+            "url": path,
+            "fields": fields,
         }
         sub = GATE.submission
     return {"reference": sub["reference"], "submitted_at": sub["submitted_at"]}
