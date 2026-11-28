@@ -363,6 +363,28 @@ async function resolveApproval(approved) {
 byId("approve").addEventListener("click", () => resolveApproval(true))
 byId("reject").addEventListener("click", () => resolveApproval(false))
 
+byId("demo-chat-form").addEventListener("submit", event => {
+  event.preventDefault()
+  const input = byId("demo-chat-input")
+  const message = input.value.trim()
+  if (!message) return
+
+  const chat = byId("demo-chat-log")
+  for (const [speaker, content] of [
+    ["You", message],
+    ["Demo reply", "Review the job requirements and check which ones your CV supports."]
+  ]) {
+    const item = document.createElement("li")
+    const name = document.createElement("strong")
+    name.textContent = speaker
+    item.append(name, document.createTextNode(content))
+    chat.append(item)
+  }
+  chat.scrollTop = chat.scrollHeight
+  input.value = ""
+  input.focus()
+})
+
 document.addEventListener("keydown", event => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
   if (event.key === "Escape") {

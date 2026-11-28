@@ -100,7 +100,7 @@ button.secondary kbd { background: transparent; border-color: currentColor; }
   padding: 1.25rem clamp(1rem, 3vw, 2rem) 2.5rem;
   max-width: 100rem; margin: 0 auto;
 }
-@media (max-width: 960px) { .stage { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .stage { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- agent screen */
 .screen-card {
@@ -165,6 +165,19 @@ input:not([type="checkbox"]) {
 }
 #answer-help { font-size: .8rem; color: var(--ink-soft); }
 #answer-form button { justify-self: start; background: var(--ask); }
+
+.demo-chat form { display: grid; gap: .4rem; margin-top: .8rem; }
+.demo-chat label { font-size: .9rem; font-weight: 600; }
+.demo-chat-compose { display: flex; flex-wrap: wrap; gap: .5rem; }
+.demo-chat-compose input { flex: 1 1 10ch; min-width: 0; }
+#demo-chat-log {
+  display: grid; gap: .5rem; list-style: none; margin: .75rem 0 0; padding: 0;
+  max-height: 14rem; overflow: auto; overflow-wrap: anywhere;
+}
+#demo-chat-log:empty { margin: 0; }
+#demo-chat-log li { background: var(--bg); padding: .5rem .65rem; border-radius: 8px; }
+#demo-chat-log li:nth-child(even) { background: var(--accent-soft); }
+#demo-chat-log strong { display: block; font-size: .8rem; }
 
 #approval-summary { font-weight: 600; margin-bottom: .6rem; }
 #approval-fields {

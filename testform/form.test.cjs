@@ -6,6 +6,7 @@ const { test } = require("node:test")
 const { chromium } = require("playwright")
 
 const fileTypes = {
+  "/form/job.html": ["job.html", "text/html"],
   "/form/index.html": ["index.html", "text/html"],
   "/form/review.html": ["review.html", "text/html"],
   "/form/confirmation.html": ["confirmation.html", "text/html"],
@@ -70,7 +71,13 @@ test("demo form changes review values and confirms the values submitted", async 
   await verifier.goto(base + "/form/confirmation.html")
   await verifier.getByText("No submission yet").waitFor()
 
-  await page.goto(base + "/form/index.html")
+  await page.goto(base + "/form/job.html")
+  await page.getByRole("heading", { name: "Backend Intern" }).waitFor()
+  for (const keyword of ["Python", "SQL", "Right to work in the UK", "Kubernetes"]) {
+    await page.getByText(keyword).waitFor()
+  }
+  await page.getByRole("link", { name: "Open the demo application form" }).click()
+  await page.waitForURL("**/form/index.html")
   await page.getByLabel("Full name").fill("Morgan Example")
   await page.getByLabel("Email").fill("morgan@example.test")
   await page.getByLabel("Job title").fill("Backend Intern")
@@ -106,6 +113,7 @@ test("demo form changes review values and confirms the values submitted", async 
 
   await page.getByLabel("Right to work in the UK").selectOption("yes")
   await page.getByRole("button", { name: "", exact: true }).click()
+  await page.waitForURL("**/review.html")
   await tamper.check()
   allowed = true
   await page.getByRole("button", { name: "Submit demo application" }).click()

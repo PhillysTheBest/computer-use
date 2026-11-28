@@ -87,6 +87,19 @@
         <p class="muted" id="idle-log">Every step is spoken before it happens.</p>
         <ol id="log" role="log" aria-label="Agent activity"></ol>
       </section>
+
+      <section class="panel demo-chat" aria-labelledby="demo-chat-heading">
+        <h2 id="demo-chat-heading">Demo chat</h2>
+        <p class="muted" id="demo-chat-help">Try a message for a sample reply.</p>
+        <ul id="demo-chat-log" role="log" aria-label="Demo chat messages"></ul>
+        <form id="demo-chat-form">
+          <label for="demo-chat-input">Message</label>
+          <div class="demo-chat-compose">
+            <input id="demo-chat-input" aria-describedby="demo-chat-help" maxlength="500" required>
+            <button type="submit">Send</button>
+          </div>
+        </form>
+      </section>
     </aside>
 
     <section id="receipt" aria-labelledby="receipt-heading" hidden>
