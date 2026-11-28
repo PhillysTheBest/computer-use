@@ -208,6 +208,11 @@ function setState(next) {
     closeQuestion()
     closeApproval()
     if (state !== "done") narrator.clear()
+    // the last step's caption ("Submitting…") would otherwise stay over the finished screen
+    if (state !== "idle") {
+      screenCaption.textContent = states[state]
+      screenCaption.hidden = false
+    }
   }
   updateControls()
 }

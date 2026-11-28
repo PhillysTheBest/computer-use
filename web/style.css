@@ -114,6 +114,8 @@ button.secondary kbd { background: transparent; border-color: currentColor; }
   border: 1px solid var(--line); padding: 1rem; align-self: start;
   position: sticky; top: 5rem;
 }
+/* one column: a sticky screen would cover the approval card and receipt below it */
+@media (max-width: 960px) { .screen-card { position: static; } }
 .screen-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .75rem; }
 .step { font: 600 .8rem ui-monospace, Consolas, monospace; color: var(--ink-soft); }
 
