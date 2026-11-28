@@ -608,18 +608,37 @@ class FillerRun:
             events.emit("status", state="failed")
 
     def _send_cv(self, client: Any, handle: Any) -> None:
-        """Put the user's saved CV PDF on the cloud browser; the task text tells the agent to upload it."""
+        """Put the user's saved CV PDF on the cloud browser, and tell the agent once it is there.
+
+        H boots the browser ~25 s after the session starts and refuses file writes before that, so
+        this retries in the background. The task text already names the path; the message is the nudge
+        for an agent that reached the upload field before the file landed."""
         found = cvstore.saved_cv()
         if not found:
             return
-        try:
-            import base64
+        import base64
 
-            client.session_files.write_file(handle.id, path=cvstore.REMOTE_PATH,
-                                            content_base64=base64.b64encode(found[1]).decode())
-        except Exception as exc:  # the run still works without the upload
+        content = base64.b64encode(found[1]).decode()
+
+        def work() -> None:
+            last = ""
+            for _ in range(20):
+                if self._cancelled or self._over.is_set():
+                    return
+                try:
+                    client.session_files.write_file(handle.id, path=cvstore.REMOTE_PATH, content_base64=content)
+                    try:
+                        handle.send_message(f"Your CV file is now at {cvstore.REMOTE_PATH}. Upload it at the CV/resume field.")
+                    except Exception:
+                        pass
+                    return
+                except Exception as exc:
+                    last = f"{type(exc).__name__}: {_short(str(exc), 200)}"
+                    time.sleep(3)
             events.emit("narration", text="I could not copy your CV to the browser, so I will skip the upload", step=0)
-            print(f"cv upload failed: {type(exc).__name__}: {_short(str(exc), 200)}")
+            print(f"cv upload failed: {last}")
+
+        threading.Thread(target=work, daemon=True, name="filler-cv").start()
 
     def _wait(self, handle: Any) -> Any:
         for attempt in range(1, _MAX_POLL_RETRIES + 1):
