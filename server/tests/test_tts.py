@@ -57,3 +57,24 @@ def test_upstream_error_is_502(monkeypatch):
     with pytest.raises(tts.HTTPException) as exc:
         tts.synthesise("hello", post=lambda url, **kw: Resp())
     assert exc.value.status_code == 502
+
+
+def test_upstream_timeout_is_bounded_so_narration_falls_back_fast(monkeypatch):
+    import httpx
+    import tts
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    seen = {}
+
+    def slow(*a, **kw):
+        seen["timeout"] = kw["timeout"]
+        raise httpx.ReadTimeout("slow")
+
+    tts._cache.clear()
+    try:
+        tts.synthesise("hello there", post=slow)
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 502
+    else:
+        raise AssertionError("expected 502")
+    assert seen["timeout"].read <= 5 and seen["timeout"].connect <= 2

@@ -23,6 +23,8 @@ DEFAULT_MODEL = "eleven_flash_v2_5"  # the low-latency model, so narration keeps
 MAX_CHARS = 400
 
 router = APIRouter()
+# A slow voice must not hold narration: on timeout the web falls back to browser speech (narration.mjs).
+TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 _cache: dict[tuple[str, str], bytes] = {}
 _lock = threading.Lock()
 
@@ -51,7 +53,7 @@ def synthesise(text: str, post=httpx.post) -> bytes:
             params={"output_format": "mp3_44100_64"},
             headers={"xi-api-key": key, "accept": "audio/mpeg"},
             json={"text": text, "model_id": os.getenv("ELEVENLABS_MODEL", "").strip() or DEFAULT_MODEL},
-            timeout=15,
+            timeout=TIMEOUT,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"ElevenLabs unreachable: {type(exc).__name__}")
