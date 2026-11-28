@@ -269,3 +269,12 @@ def test_events_is_one_module_under_both_import_names():
 
     pkg_events = importlib.import_module("server.events")
     assert pkg_events is events and pkg_events.STATE is events.STATE
+
+
+def test_start_resets_gate_between_runs(monkeypatch, run):
+    r, handle, client, q = run
+    calls = []
+    monkeypatch.setitem(sys.modules, "gate", SimpleNamespace(reset=lambda: calls.append("reset"), build_gate_tools=lambda: []))
+    r.start()
+    drain(q, until_type="narration", until_text="Typing full name from f1")
+    assert calls == ["reset"]

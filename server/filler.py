@@ -329,6 +329,16 @@ def _gate_tools() -> list:
     return list(gate.build_gate_tools())
 
 
+def _reset_gate() -> None:
+    try:
+        import gate  # owned by P2 (server/gate.py)
+    except ImportError:
+        return
+    reset = getattr(gate, "reset", None)
+    if callable(reset):
+        reset()
+
+
 def _start_verifier(job_url: str) -> bool:
     try:
         import verifier  # owned by P3 (server/verifier.py)
@@ -363,6 +373,7 @@ class FillerRun:
                 raise ValueError("PUBLIC_BASE_URL is not set (cloudflared tunnel --url http://localhost:8000)")
             job_url = f"{base}/form/index.html"
             events.reset_run(job_url)
+            _reset_gate()  # no cached ask_user answers or approvals carry over between runs
             self._stop.clear()
             self._cancelled = False
             self.handle = None
