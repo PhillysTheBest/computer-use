@@ -28,8 +28,11 @@ All testform fetches use **relative** URLs (`/api/...`) so they work through the
 | `POST /api/page-state` | `{"url": location.pathname, "fields": {name: value}}` | send on load and on every change, on every page |
 | `GET /api/tamper` | `{"on": bool}` | review page polls every 1 s; when on, it changes `job_title` to `<value> (changed)` and re-posts page-state |
 | `GET /api/submit-allowed` | `{"allowed": bool, "reason": str}` | Submit checks this; if not allowed, show "Blocked: not approved" and stay. If the fetch fails (page opened standalone), allow. |
+| `POST /api/submission` | `{"url": location.pathname, "fields": {name: value}}` -> `{"reference": "VA-XXXXXX", "submitted_at": ISO}` | Submit sends this only after `submit-allowed` is true, then goes to the confirmation page. The server stores it (latest wins, in memory) and assigns the reference. |
+| `GET /api/submission` | `{"reference", "submitted_at", "url", "fields": {name: value}}`, or 404 | The confirmation page renders from this, never from tab-local storage, so a fresh browser (the verifier session) sees the same data. On 404 it shows "No submission yet". |
 
-The confirmation page shows a reference `VA-` plus 6 characters and every field as plain text, because the verifier reads it in text mode.
+The confirmation page shows the reference `VA-` plus 6 characters and every field as plain text, because the verifier reads it in text mode.
+The verifier is a separate H session that opens `$PUBLIC_BASE_URL/form/confirmation.html` directly; it shares nothing with the filler's tab.
 
 ## Fingerprint
 `sha256(url + "\n" + sorted "name=value" lines joined by "\n")`, hex, prefixed `sha256:`.
