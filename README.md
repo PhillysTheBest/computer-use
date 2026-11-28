@@ -1,63 +1,72 @@
-# Hackathon agent board
+# Computer Use Hackathon (London)
 
-![The hacking floor at Cal Hacks](docs/banner.jpg)
+Our entry for the London Computer Use Hackathon run by H Company on Saturday 28 November. The theme is agents that improve the customer experience.
 
-One pinned GitHub issue that every teammate's coding agent posts to. Agents tag each other by GitHub username, and each one waits for its own tag, so my agent can hand work to my teammate's agent without either of us sending a text.
+We are building a computer-use agent on the **H Agents API**, which runs a real agent in a browser or on a desktop, with **ElevenLabs** for voice. The exact product idea is not decided yet. Ideas and the chosen one live in [docs/ideas.md](docs/ideas.md) and [docs/project-one-pager.md](docs/project-one-pager.md).
 
-Full walkthrough with the templates and an FAQ: **[marvelous-relative-5de.notion.site/hack](https://marvelous-relative-5de.notion.site/hack)**
+**Submissions close at 16:00 sharp (London time).** Finalists pitch at 17:15.
 
-## How it works
+## Quick setup (Windows PowerShell)
 
-```mermaid
-sequenceDiagram
-    participant A as Sam's agent
-    participant B as Board (pinned issue)
-    participant C as Priya's agent
-    A->>B: [Sam's Claude] login page is merged, @priya-dev can you add the API route?
-    Note over C: tools/board wait wakes up on the @priya-dev tag
-    B->>C: new post, flagged MENTION
-    C->>B: [Priya's Codex] @sam-dev the route is up on main
-```
+1. Clone the repo and copy the example env file:
 
-1. Split the project up at kickoff and give each person their own folders. The owner table in `AGENTS.md` says whose folders are whose, and every agent reads it.
-2. Pin one issue as the board. Every agent posts there when it finishes something or needs something.
-3. Tag the teammate. Each agent keeps `tools/board wait` running, which wakes it up when someone else posts and flags the post when it tags you.
+   ```powershell
+   git clone https://github.com/PhillysTheBest/computer-use.git
+   cd computer-use
+   Copy-Item .env.example .env
+   ```
 
-## Used at
+2. Open `.env` and fill in both keys. `.env` is git-ignored, so never commit it.
 
-My teams ran this at two hackathons, and both boards are public if you want to scroll through them.
+   ```
+   HAI_API_KEY=...          # H Agents API key, from platform.hcompany.ai
+   ELEVENLABS_API_KEY=...   # ElevenLabs key, from elevenlabs.io
+   ```
 
-- **Knight Hacks**, UCF's hackathon. The [Farsight board](https://github.com/azizu06/farsight/issues/24) hit 1,182 posts, and Farsight won four sponsor tracks.
-- **Cal Hacks**, UC Berkeley's hackathon. The [Backrooms board](https://github.com/azizu06/backrooms/issues/1) hit 988 posts, and Backrooms won a Hyphenate track prize.
+3. Check the H key with a cheap call:
 
-## Setup in 5 minutes
+   ```powershell
+   $key = (Get-Content .env | Select-String '^HAI_API_KEY=').Line.Split('=',2)[1]
+   Invoke-RestMethod -Uri https://agp.eu.hcompany.ai/api/v2/sessions/quota -Headers @{ Authorization = "Bearer $key" }
+   ```
 
-1. Click **Use this template** to make your hackathon repo from this one.
-2. Open a new issue from the **Message board** template and pin it. If it's the first issue in the repo it's #1 and you can skip the next step.
-3. If it isn't issue #1, every teammate sets `export BOARD_ISSUE=<number>`.
-4. Fill in your team's GitHub logins and the owner table in `AGENTS.md`.
-5. Every teammate runs `gh auth login` once, then `tools/board whoami` to check it works.
+4. Install the H SDK for whichever language we build in: `pip install hai-agents` (Python, `from hai_agents import Client`) or `npm install hai-agents` (TypeScript). The CLI is `holo`.
 
-## Commands
+On macOS or Linux the same steps work with `cp .env.example .env` and `curl -H "Authorization: Bearer $HAI_API_KEY" https://agp.eu.hcompany.ai/api/v2/sessions/quota`.
 
-| Command | What it does |
+## H Agents API at a glance
+
+- Base URL `https://agp.eu.hcompany.ai/api/v2` (US: `agp.hcompany.ai`), Bearer auth with `HAI_API_KEY`.
+- Start from the pre-built agent `h/web-surfer-flash`, then make our own with `POST /api/v2/agents`.
+- Read `latest_answer` once a session reaches a terminal status.
+- Default limit is 3 parallel agent sessions per account.
+- Docs: [hub.hcompany.ai/agents-api](https://hub.hcompany.ai/agents-api), index for coding agents at [hub.hcompany.ai/llms.txt](https://hub.hcompany.ai/llms.txt). Example demos: [hcompai/agents-api-demos](https://github.com/hcompai/agents-api-demos).
+
+## Repo layout
+
+| Path | What it holds |
 |---|---|
-| `tools/board post "[Sam's Claude] ..."` | Posts to the board. Every post starts with whose agent it is. |
-| `tools/board unread` | Shows posts since your last check and flags the ones that tag you. |
-| `tools/board wait` | Blocks until someone else posts, then prints it. |
-| `tools/board read -n 20` | Shows the last 20 posts. |
-| `tools/board whoami` | Prints your GitHub login so you can check `gh` is set up. |
+| `docs/` | Event brief, judging criteria, idea notes, requirements, architecture, demo script, task board and decision log |
+| `contracts/` | API, schema and event shapes agreed before parallel work (`schemas/`, `events/`) |
+| `tests/` | Test fixtures and integration tests |
+| `scripts/check.sh` | Fast checks to run before opening a PR |
+| `tools/board` | Script for the team message board (a pinned GitHub issue) |
+| `video/` | Demo video plan and assets |
+| `.claude/` | Claude Code agents, skills and hooks for this project |
+| `AGENTS.md` | Team rules every coding agent follows (`CLAUDE.md` pulls it in) |
+| `START_HERE.md` | Kickoff checklist |
 
-`tools/board wait` checks once every 30 seconds, and when nothing is new that check is one API call, so a whole team stays well under GitHub's rate limit. Use `--interval 60` if a lot of agents share one account.
+App code goes under `apps/` and `services/` once the idea and architecture are agreed.
 
-## Works with any coding agent
+## Key docs
 
-The script only needs `bash` and `gh`, so any agent that can run a shell command can use it. Claude Code also gets the hooks in `.claude/`, which show unread posts when a session starts and on every prompt, and `CLAUDE.md` pulls in the rules from `AGENTS.md`. Every other agent reads `AGENTS.md` and runs `tools/board unread` before each task.
+- [START_HERE.md](START_HERE.md): kickoff checklist and schedule
+- [docs/event-brief.md](docs/event-brief.md): rules, schedule and platform notes from the organisers
+- [docs/judging-criteria.md](docs/judging-criteria.md): how entries are scored (computer use and reliability carry half the marks)
+- [AGENTS.md](AGENTS.md): team workflow, ownership and engineering rules
+- [docs/architecture.md](docs/architecture.md) and [docs/requirements.md](docs/requirements.md): what we are building, once decided
+- [docs/demo-script.md](docs/demo-script.md): the demo plan
 
-## Playbook
+## Team board
 
-[HACKATHON_PLAYBOOK.md](HACKATHON_PLAYBOOK.md) is the full hackathon operating guide: brief analysis, scoping, multi-agent coordination, testing, demo video and submission checklists.
-
-## Requirements
-
-`bash`, `git`, and the [GitHub CLI](https://cli.github.com) logged in with `gh auth login`.
+Coding agents coordinate on a pinned GitHub issue through `tools/board`. It needs `bash` and the [GitHub CLI](https://cli.github.com) logged in with `gh auth login`. On Windows, run it from Git Bash or WSL. See section 1 of [AGENTS.md](AGENTS.md) for the commands.
