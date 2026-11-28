@@ -281,3 +281,9 @@ input:not([type="checkbox"]) {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
 }
+
+.confirm-list { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.confirm-list li { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem .7rem; border: 2px solid var(--ask, #b58100); border-radius: 10px; background: var(--ask-soft, #fff7e0); }
+.confirm-list li[data-kind="blank"] { border-style: dashed; }
+.confirm-list input[type="checkbox"] { width: 1.2rem; height: 1.2rem; margin-top: .15rem; }
+.confirm-list label { flex: 1; cursor: pointer; }

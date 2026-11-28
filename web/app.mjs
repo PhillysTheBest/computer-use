@@ -1,6 +1,7 @@
 import { createElevenLabsVoice, createNarrator } from "./narration.mjs"
 import { showReceipt } from "./receipt.mjs"
 import { createReplayFilter } from "./replay.mjs"
+import { createConfirmList } from "./confirm.mjs"
 
 const byId = id => document.getElementById(id)
 const start = byId("start")
@@ -115,6 +116,7 @@ function closeApproval() {
 const screenImg = byId("screen")
 const screenCaption = byId("screen-caption")
 const fieldsList = byId("fields")
+const confirmList = createConfirmList(byId("confirm-list"), byId("confirm-count"))
 let screenSeq = 0
 
 function showScreen(event) {
@@ -178,6 +180,7 @@ function showField(event) {
   void row.offsetWidth
   row.classList.add("flash")
   byId("fields-empty").hidden = true
+  confirmList.update(event)
 }
 
 function resetRun() {
@@ -189,6 +192,7 @@ function resetRun() {
   screenCaption.hidden = true
   byId("step-count").textContent = "Step 0"
   fieldsList.replaceChildren()
+  confirmList.reset()
   byId("fields-empty").hidden = false
   byId("receipt").hidden = true
 }
