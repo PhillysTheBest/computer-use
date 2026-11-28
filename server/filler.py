@@ -114,6 +114,29 @@ def user_fields(path: Path = FORM_FIELDS_PATH) -> list[dict]:
     return [f for f in spec.get("fields", []) if f.get("expect") == "user"]
 
 
+def cv_evidence(facts: dict) -> dict:
+    """Offer the agent only the facts Cognee retrieves for the form's CV fields (#2, #3).
+
+    One lookup per CV field, in parallel (memory.TIMEOUT_S each). A field whose lookup misses, times
+    out or errors falls back to all local facts (memory.find_evidence), so the run never loses a fact;
+    with Cognee off (the default) this returns `facts` unchanged and emits nothing.
+    """
+    import memory
+    from concurrent.futures import ThreadPoolExecutor
+
+    if not memory.enabled():
+        return facts
+    fields = [f for f in json.loads(FORM_FIELDS_PATH.read_text(encoding="utf-8-sig"))["fields"] if f["expect"] == "cv"]
+    events.emit("narration", text="Checking your CV memory for each field", step=0)
+    with ThreadPoolExecutor(max_workers=max(1, len(fields))) as pool:
+        found = list(pool.map(lambda f: memory.find_evidence(f"Which CV fact gives the candidate's {f['label']}?", facts["facts"]), fields))
+    keep: set[str] = set()
+    for f, (matched, log) in zip(fields, found):
+        keep.update(x["id"] for x in matched)
+        events.emit("memory", field=f["name"], source="cognee" if log["status"] == "hit" else "local", **log)
+    return {**facts, "facts": [x for x in facts["facts"] if x["id"] in keep]}
+
+
 def build_task(start_url: str, facts: dict) -> str:
     lines = [f"Fill the job application form at {start_url} for {facts.get('candidate', 'the user')}.", "", "FACTS (id: field = value):"]
     for f in facts["facts"]:
@@ -544,7 +567,7 @@ class FillerRun:
                 job = tailored.pop("_job")
             handle = client.start_session(
                 agent=build_agent(job_url, real),
-                messages=build_task_real(job_url, facts, tailored, job) if real else build_task(job_url, facts),
+                messages=build_task_real(job_url, facts, tailored, job) if real else build_task(job_url, cv_evidence(facts)),
                 tools=_gate_tools() or None,
                 answer_schema=FillResult,
                 max_steps=MAX_STEPS,
