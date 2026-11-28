@@ -36,6 +36,13 @@ Long application forms lock people out: dyslexia, low vision, keyboard-only use,
 - The CV is fake. No real application is ever submitted.
 - Known limitation: <fill in, e.g. Esc pressed in the first seconds, before the browser boots, may not stop the H session; fix status>.
 
+## Reused code (declared)
+All ported code is from **hcompai/computer-use-agents-demos (MIT)**; each ported file keeps the MIT notice. Full list with dates in `docs/reuse-log.md`.
+- `server/filler.py`: `examples/_shared.py` `browser_env()` and the long-poll event tailer; `examples/counterfeit_detection/main.py` `_run_watched()` (transport-error retry); `examples/qa/shared.py` `_parse_skill_file()`.
+- `server/gate.py`: `examples/counterfeit_detection/local_tools.py` `build_record_tool()` (the `@tool` local-tool pattern).
+- `server/verifier.py`: `examples/qa/shared.py` `build_reviewer_agent()`; `examples/extract_anything/functions/_common.py` `run_extraction()` / `parse_answer()`.
+- Ideas only, no code: Nori ("not claimed" provenance), JobAgent (review-before-submit layout), Donna (visible speaking indicator).
+
 ## Team
 <names and GitHub logins>
 
