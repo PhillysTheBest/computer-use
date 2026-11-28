@@ -102,7 +102,8 @@ def _norm(field, value):
     return text
 
 
-def build_receipt(job_url, records, observed, session, replay, filler_session, filler_replay):
+def build_receipt(job_url, records, observed, session, replay, filler_session, filler_replay,
+                  submission_ref=None):
     seen = {}
     for item in observed.fields:
         key = _labels.get(item.field, item.field)
@@ -122,7 +123,9 @@ def build_receipt(job_url, records, observed, session, replay, filler_session, f
         counts[{"blank": "blank", "user": "from_user"}.get(source, "from_cv")] += 1
     if not fields:
         raise ValueError("No filler records available")
-    return dict(job_url=job_url, submitted=False, confirmation_id=observed.reference,
+    # Submitted only when the page the verifier read shows the reference the gate stored on POST /api/submission.
+    submitted = submission_ref is not None and observed.reference == submission_ref
+    return dict(job_url=job_url, submitted=submitted, confirmation_id=observed.reference,
                 counts=counts, fields=fields, filler_session=filler_session,
                 verifier_session=session, replay_url=filler_replay or replay,
                 verifier_replay_url=replay, checked_at=datetime.now(timezone.utc).isoformat())
@@ -133,6 +136,16 @@ def latest_receipt():
     if _latest is None:
         raise HTTPException(404, "No receipt yet")
     return _latest
+
+
+def _submission_reference():
+    """Reference of the stored submission (GET /api/submission), or None."""
+    try:
+        import gate
+    except ImportError:
+        return None
+    sub = gate.GATE.submission
+    return sub["reference"] if sub else None
 
 
 def start_verifier(job_url):
@@ -150,7 +163,7 @@ def start_verifier(job_url):
     def run():
         global _latest
         try:
-            receipt = build_receipt(job_url, records, *observe(), session, replay)
+            receipt = build_receipt(job_url, records, *observe(), session, replay, _submission_reference())
             if current():
                 _latest = receipt
                 events.emit("receipt", receipt=receipt)
