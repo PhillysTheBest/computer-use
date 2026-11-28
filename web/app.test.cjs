@@ -107,6 +107,12 @@ test("dashboard captions and speaks intents and sends controls to the contracted
   await page.getByRole("heading", { name: "Review before submitting" }).focus()
   await page.keyboard.press("Enter")
   await page.getByRole("heading", { name: "Review before submitting" }).waitFor({ state: "hidden" })
+  emit("approval_result", { approved: false, reason: "page changed after approval was asked" })
+  await page.getByRole("alert").filter({ hasText: "page changed" }).waitFor()
+  emit("approval", { ...approval, call_id: "a3", fingerprint: "sha256:changed" })
+  await page.getByRole("heading", { name: "Review before submitting" }).waitFor()
+  await page.keyboard.press("Enter")
+  await page.getByRole("heading", { name: "Review before submitting" }).waitFor({ state: "hidden" })
   emit("status", { state: "running", session_id: "demo" })
   await page.getByText("Filling the application").waitFor()
   await page.keyboard.press("Escape")
@@ -144,6 +150,7 @@ test("dashboard captions and speaks intents and sends controls to the contracted
     ["/api/approve", { call_id: "a1", approved: false }],
     ["/api/tamper", { on: true }],
     ["/api/approve", { call_id: "a2", approved: true }],
+    ["/api/approve", { call_id: "a3", approved: true }],
     ["/api/cancel", {}]
   ])
 })
