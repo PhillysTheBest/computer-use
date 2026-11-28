@@ -184,6 +184,23 @@ def _approval_valid() -> tuple[bool, str]:
     return True, "approved"
 
 
+def _page_true_fields(fields: list, snapshot: Optional[dict]) -> list:
+    """The approval panel shows the values on the page the fingerprint covers, not the agent's account.
+
+    The agent describes the review page in its own words; if it misread a value (or the page changed
+    before it called), the human would approve text that differs from what gets submitted. Each record
+    whose `field` names a page field gets the page's value; the agent's source and status are kept.
+    """
+    page = (snapshot or {}).get("fields") or {}
+    shown = []
+    for record in fields if isinstance(fields, list) else []:
+        if isinstance(record, dict) and record.get("field") in page:
+            value = page[record["field"]]
+            record = {**record, "value": "" if value is None else str(value)}
+        shown.append(record)
+    return shown
+
+
 # ---------------------------------------------------------------- tools
 
 
@@ -221,8 +238,9 @@ def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_
     with GATE.lock:
         snapshot = GATE.review_state or GATE.page_state
         asked_fp = snapshot["fingerprint"] if snapshot else ""
+        shown = _page_true_fields(fields, snapshot)
         GATE.grant = None  # a new request supersedes any earlier approval
-    emit("approval", call_id=pending.call_id, summary=summary, fields=fields, fingerprint=asked_fp)
+    emit("approval", call_id=pending.call_id, summary=summary, fields=shown, fingerprint=asked_fp)
     _set_state("approving")
 
     decided = _wait(pending.done, timeout)

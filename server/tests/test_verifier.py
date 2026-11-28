@@ -97,7 +97,7 @@ def _run_verifier(monkeypatch, observe, before_thread=None, submission_ref=None)
 def test_start_verifier_emits_receipt_then_done(monkeypatch):
     observed = verifier.VerifierResult(reference="VA-DEMO04", fields=[
         {"field": "Full name", "value": "Demo"}, {"field": "Cover note (optional)", "value": "Left blank"}])
-    fake = _run_verifier(monkeypatch, lambda: (observed, "verifier-1", "https://share/verifier-1"),
+    fake = _run_verifier(monkeypatch, lambda **_: (observed, "verifier-1", "https://share/verifier-1"),
                          submission_ref="VA-DEMO04")
     types = [t for t, _ in fake.events]
     assert types == ["status", "receipt", "status"]
@@ -113,7 +113,7 @@ def test_start_verifier_emits_receipt_then_done(monkeypatch):
 
 
 def test_start_verifier_failure_reports_error(monkeypatch):
-    def boom():
+    def boom(**_):
         raise RuntimeError("session failed")
     fake = _run_verifier(monkeypatch, boom)
     assert [t for t, _ in fake.events] == ["status", "error", "status"]
@@ -126,7 +126,7 @@ def test_cancelled_run_drops_late_receipt(monkeypatch):
 
     def cancel(fake):
         fake.STATE["state"] = "cancelled"
-    fake = _run_verifier(monkeypatch, lambda: (observed, "v", "r"), before_thread=cancel)
+    fake = _run_verifier(monkeypatch, lambda **_: (observed, "v", "r"), before_thread=cancel)
     assert [t for t, _ in fake.events] == ["status"]
     assert verifier._latest is None
 
@@ -181,3 +181,42 @@ def test_typing_a_not_claimed_item_drops_the_not_claimed_note():
     rows = verifier.build_receipt("demo", [dict(field="skills", value="Python, Kubernetes", source="f6")],
                                   observed, "v", "r", "f", "fr")["fields"]
     assert rows[0]["source_text"] == "cv:line 10"
+
+class FakeHandle:
+    def __init__(self):
+        self.cancels = 0
+
+    def cancel(self):
+        self.cancels += 1
+
+
+def test_cancel_interrupts_verifier_session():
+    import threading
+    handle, done, stop = FakeHandle(), threading.Event(), {"now": False}
+    watcher = threading.Thread(target=verifier._stop_when, args=(handle, lambda: stop["now"], done, 0.01))
+    watcher.start()
+    stop["now"] = True
+    watcher.join(2)
+    assert not watcher.is_alive() and handle.cancels == 1
+
+
+def test_finished_verifier_is_not_interrupted():
+    import threading
+    handle, done = FakeHandle(), threading.Event()
+    done.set()
+    verifier._stop_when(handle, lambda: True, done, 0.01)
+    assert handle.cancels == 0
+
+
+def test_start_verifier_stops_when_run_leaves_verifying(monkeypatch):
+    observed = verifier.VerifierResult(reference="VA-DEMO06", fields=[{"field": "Full name", "value": "Demo"}])
+    seen, box = {}, {}
+
+    def observe(should_stop=None):
+        seen["before"] = should_stop()
+        box["fake"].STATE["state"] = "cancelled"
+        seen["after"] = should_stop()
+        return observed, "v", "r"
+    _run_verifier(monkeypatch, observe, before_thread=lambda fake: box.update(fake=fake))
+    assert seen == {"before": False, "after": True}
+    assert verifier._latest is None
