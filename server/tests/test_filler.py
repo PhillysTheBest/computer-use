@@ -432,3 +432,92 @@ def test_esc_during_verifying_cancels_after_the_filler_exited():
     finally:
         events.STATE["state"] = "idle"
         events.STATE["cancelled"] = False
+
+
+# ---- #5 heartbeat / stall detection and #9 reconnect with backoff (docs/missing-and-partial-tasks.md)
+
+def _tail_in_thread(r, client):
+    t = threading.Thread(target=r._tail, args=(client, "sess-fake", filler.EventMapper(FACTS)), daemon=True)
+    t.start()
+    return t
+
+
+def test_quiet_agent_is_flagged_stalled_then_recovers(monkeypatch):
+    monkeypatch.setattr(filler, "STALL_S", 0.05)
+    events.STATE["state"] = "running"
+    step = SimpleNamespace(model_dump=lambda mode="json": {"type": "ActiveStateChangeEvent", "data": {"state": "running"}})
+    moving = threading.Event()
+
+    def changes(*a, **k):
+        time.sleep(0.01)
+        return SimpleNamespace(new_events=[step] if moving.is_set() else [])
+
+    r = filler.FillerRun(client_factory=lambda: None)
+    q = events.subscribe(replay=False)
+    t = _tail_in_thread(r, SimpleNamespace(sessions=SimpleNamespace(get_session_changes=changes)))
+    try:
+        stall = drain(q, until_type="heartbeat")[-1]
+        assert stall["stalled"] is True and stall["last_change_s"] >= 0.05
+        assert events.STATE["heartbeat"]["stalled"] is True
+        moving.set()
+        recovered = drain(q, until_type="heartbeat")[-1]
+        assert recovered["stalled"] is False
+    finally:
+        r._stop.set()
+        moving.clear()
+        t.join(3)
+        events.unsubscribe(q)
+    assert not t.is_alive()
+
+
+def test_waiting_on_the_human_is_not_a_stall(monkeypatch):
+    monkeypatch.setattr(filler, "STALL_S", 0.0)
+    events.STATE["state"] = "asking"
+    r = filler.FillerRun(client_factory=lambda: None)
+    r._stop.set()  # one poll, then stop
+    q = events.subscribe(replay=False)
+    try:
+        r._tail(SimpleNamespace(sessions=SimpleNamespace(get_session_changes=lambda *a, **k: SimpleNamespace(new_events=[]))),
+                "sess-fake", filler.EventMapper(FACTS))
+        assert events.STATE["heartbeat"]["stalled"] is False
+        assert not [e for e in iter(lambda: None if q.empty() else q.get_nowait(), None) if e["type"] in ("heartbeat", "narration")]
+    finally:
+        events.unsubscribe(q)
+
+
+def test_transport_errors_back_off_and_resume_from_the_same_cursor(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(filler, "RECONNECT_BASE_S", 0.001)
+    events.STATE["state"] = "running"
+    ev = SimpleNamespace(model_dump=lambda mode="json": {"type": "ActiveStateChangeEvent", "data": {"state": "running"}})
+    script = [httpx.ConnectError("down"), httpx.ConnectError("down"), [ev], None]
+    seen = []
+    r = filler.FillerRun(client_factory=lambda: None)
+
+    def changes(session_id, from_index, **k):
+        seen.append(from_index)
+        step = script.pop(0) if script else None
+        if isinstance(step, Exception):
+            raise step
+        if step is None:
+            r._stop.set()
+            return None
+        return SimpleNamespace(new_events=step)
+
+    q = events.subscribe(replay=False)
+    try:
+        r._tail(SimpleNamespace(sessions=SimpleNamespace(get_session_changes=changes)), "sess-fake", filler.EventMapper(FACTS))
+        got = []
+        while not q.empty():
+            got.append(q.get_nowait())
+    finally:
+        events.unsubscribe(q)
+    assert seen[:3] == [0, 0, 0]  # the cursor is kept across the failures
+    assert seen[3] == 1  # and advances once the batch is read
+    assert r.reconnects == 2
+    beats = [e for e in got if e["type"] == "heartbeat"]
+    assert [b["reconnecting"] for b in beats] == [True, False]  # one drop, one recovery, not one per retry
+    lines = [e["text"] for e in got if e["type"] == "narration"]
+    assert lines == ["Lost contact with the agent, reconnecting", "Reconnected, picking up where it left off"]
+    assert events.STATE["heartbeat"]["reconnects"] == 2

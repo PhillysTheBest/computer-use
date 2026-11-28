@@ -407,6 +407,10 @@ def _start_verifier(job_url: str) -> bool:
 # ---------------------------------------------------------------- the run
 
 
+STALL_S = float(os.getenv("FILLER_STALL_S", "45"))  # no change from H for this long = stalled
+RECONNECT_BASE_S = 1.0  # /changes poll failures back off 1, 2, 4, 8 s ...
+RECONNECT_CAP_S = 8.0  # ... capped here; the cursor (from_index) is kept, so nothing is replayed twice
+_HUMAN_WAIT = ("paused", "asking", "approving")  # waiting on the human is not a stall
 CANCEL_RECHECK_S = 2.0  # after Esc, re-check the H session this often
 CANCEL_GIVE_UP_S = 60.0  # and stop re-cancelling after this long
 _TERMINAL = {"completed", "failed", "timed_out", "interrupted"}
@@ -422,6 +426,7 @@ class FillerRun:
         self._cancelled = False
         self._real = False  # True for a job-URL run: tailored docs, no verifier, never submits
         self._over = threading.Event()  # set once wait_for_completion returned (the H session settled)
+        self.reconnects = 0  # /changes poll failures in the current run (see _tail)
 
     @property
     def active(self) -> bool:
@@ -616,15 +621,54 @@ class FillerRun:
         events.emit("status", state="done")
 
     def _tail(self, client: Any, session_id: str, mapper: EventMapper) -> None:
-        """Long-poll /changes with our own cursor and emit narration/field/status events."""
+        """Long-poll /changes with our own cursor and emit narration/field/status events.
+
+        Also the heartbeat (#5) and reconnect (#9): STATE["heartbeat"] always holds the seconds since
+        H last changed, the stall flag and the reconnect count (GET /api/state). A `heartbeat` event
+        and a spoken line go out only when the agent stalls or recovers, or the poll drops or recovers.
+        Poll failures back off exponentially and keep `from_index`, so the H session (which holds the
+        browser) is resumed where it was, with no event emitted twice.
+        """
         from_index = 0
+        last_change = time.monotonic()
+        stalled = False
+        failures = 0
+        self.reconnects = 0
+
+        def beat(changed: bool) -> None:
+            nonlocal last_change, stalled
+            now = time.monotonic()
+            if changed or events.STATE.get("state") in _HUMAN_WAIT:
+                last_change = now
+            quiet = now - last_change
+            if not stalled and quiet > STALL_S and not self._cancelled:
+                stalled = True
+                events.emit("heartbeat", stalled=True, last_change_s=round(quiet, 1), reconnects=self.reconnects)
+                events.emit("narration", text="The agent has gone quiet, still watching", step=mapper.step)
+            elif stalled and changed:
+                stalled = False
+                events.emit("heartbeat", stalled=False, last_change_s=0.0, reconnects=self.reconnects)
+            events.STATE["heartbeat"] = {"last_change_s": round(quiet, 1), "stalled": stalled, "reconnects": self.reconnects}
+
         while True:
             try:
                 changes = client.sessions.get_session_changes(session_id, from_index=from_index, include_events=True, wait_for_seconds=10)
             except Exception:
-                if self._stop.wait(1.0):
+                failures += 1
+                self.reconnects += 1
+                if failures == 1 and not self._cancelled:
+                    events.emit("heartbeat", reconnecting=True, stalled=stalled, reconnects=self.reconnects)
+                    events.emit("narration", text="Lost contact with the agent, reconnecting", step=mapper.step)
+                beat(False)
+                if self._stop.wait(min(RECONNECT_BASE_S * 2 ** (failures - 1), RECONNECT_CAP_S)):
                     return
                 continue
+            if failures:
+                failures = 0
+                if not self._cancelled:
+                    events.emit("heartbeat", reconnecting=False, stalled=stalled, reconnects=self.reconnects)
+                    events.emit("narration", text="Reconnected, picking up where it left off", step=mapper.step)
+            beat(bool(changes is not None and changes.new_events))
             if changes is not None:
                 batch = changes.new_events or []
                 for ev in batch:
