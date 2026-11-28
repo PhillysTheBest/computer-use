@@ -90,4 +90,5 @@ def test_seed_sends_ids_and_negative_restrictions(on):
     out = memory.seed(client=client(handler))
     assert sent["path"] == "/api/v1/remember"
     assert "FACT f1:" in sent["body"] and "NOT CLAIMED (never state this): Kubernetes" in sent["body"]
-    assert out["entries"] == 6 + 3
+    data = memory.load_facts()
+    assert out["entries"] == len(data["facts"]) + len(data["not_claimed"])
