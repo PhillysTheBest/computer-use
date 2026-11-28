@@ -26,10 +26,31 @@ def test_cv_has_xyz_bullet_harvard_refs_and_fact_ids(monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: False)
     out = tailor.tailor(FACTS, JOB, year=2026)
     cv = out["cv_markdown"]
-    assert "Accomplished:" in cv and "as measured by [add a measurable result]" in cv
-    assert "(Rivera, 2026, cv:line 6" in cv and "[f4" in cv
-    assert "## References (Harvard)" in cv and "Rivera, A. (2026) *Curriculum vitae*, cv:line 6." in cv
+    assert "[add a measurable result]" not in cv  # placeholders live in xyz_gaps, not the CV
+    assert "(Rivera, 2026, l.6)" in cv and "## References (Harvard)" in cv
+    assert "Rivera, A. (2026) *Curriculum vitae*, lines" in cv
     assert out["xyz_gaps"] and out["xyz_gaps"][0].startswith("f4")
+    assert out["trace"]["f4"] == "cv:line 6"
+
+
+def test_stacked_cv_orders_bullets_by_job_and_bolds_matches(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: False)
+    facts = tailor.load_facts()
+    out = tailor.tailor(facts, {"title": "Data Engineer", "company": "Acme", "keywords": ["SQL", "Rust"]}, year=2026)
+    cv = out["cv_markdown"]
+    bullets = [ln for ln in cv.splitlines() if ln.startswith("- ") and "ExampleCo" not in ln][:3]
+    assert "**SQL**" in bullets[0] and "report" in bullets[0]  # the SQL bullet leads
+    assert "as measured by" in bullets[0] and "by adding" in bullets[0]  # XYZ shape kept
+    for section in ("## Profile", "## Experience", "## Projects", "## Education", "## Skills", "## References (Harvard)"):
+        assert section in cv
+    assert "rust" not in cv.lower() and "kubernetes" not in cv.lower()
+    assert out["unproven_keywords"] == ["Rust"] and out["xyz_gaps"] == []
+
+
+def test_every_number_in_the_stacked_cv_comes_from_the_facts():
+    facts = tailor.load_facts()
+    out = tailor.tailor(facts, {"title": "Backend", "company": "Acme", "keywords": ["Python"]}, use_llm=False, year=2026)
+    assert tailor._invented_numbers(out["cv_markdown"] + out["cover_letter"], facts, 2026) == []
 
 
 def test_keyword_in_not_claimed_is_unproven_even_if_in_cv_text():
