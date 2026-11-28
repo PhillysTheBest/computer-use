@@ -14,6 +14,9 @@ const notice = byId("notice")
 const liveView = byId("live-view")
 const tamper = byId("tamper")
 const mute = byId("mute")
+const jobUrl = byId("job-url")
+const jobProgress = byId("job-progress")
+const jobResult = byId("job-result")
 
 const narrator = createNarrator({
   speech: window.speechSynthesis,
@@ -68,6 +71,9 @@ function setNotice(message) {
 
 function updateControls() {
   start.disabled = !connected || requestPending || !terminal.has(state)
+  byId("read-job").disabled = start.disabled
+  jobUrl.readOnly = requestPending
+  byId("use-demo-job").disabled = requestPending
   pause.disabled = !connected || requestPending || !pausable.has(state)
   pause.textContent = state === "paused" ? "Resume" : "Pause"
   cancel.disabled = !connected || requestPending || terminal.has(state)
@@ -299,7 +305,7 @@ stream.onerror = () => {
   updateControls()
 }
 
-async function post(path, body = {}) {
+async function post(path, body = {}, readResponse = () => true) {
   if (requestPending || !connected) return false
   requestPending = true
   updateControls()
@@ -314,7 +320,7 @@ async function post(path, body = {}) {
       const payload = await response.json().catch(() => ({}))
       throw new Error(payload.detail || payload.message || `Request failed (${response.status})`)
     }
-    return true
+    return await readResponse(response)
   } catch (error) {
     setNotice(error.message)
     return false
@@ -323,6 +329,42 @@ async function post(path, body = {}) {
     updateControls()
   }
 }
+
+byId("use-demo-job").addEventListener("click", () => {
+  jobUrl.value = "/form/job.html"
+  jobUrl.focus()
+})
+
+byId("job-form").addEventListener("submit", async event => {
+  event.preventDefault()
+  if (byId("read-job").disabled) return
+  const url = jobUrl.value.trim()
+  if (!url) {
+    setNotice("Enter a job posting URL.")
+    jobUrl.focus()
+    return
+  }
+
+  jobResult.hidden = true
+  jobProgress.hidden = false
+  jobProgress.textContent = "Reading the job posting…"
+  const job = await post("job", { job_url: url }, response => response.json())
+  jobProgress.textContent = job ? "Job posting read." : ""
+  jobProgress.hidden = !job
+  if (!job) return
+
+  byId("job-title").textContent = [job.title, job.company].filter(Boolean).join(" at ")
+  byId("job-description").textContent = job.description
+  for (const [id, values] of [["job-keywords", job.keywords], ["job-requirements", job.requirements]]) {
+    const items = values.length ? values : ["None found"]
+    byId(id).replaceChildren(...items.map(value => {
+      const item = document.createElement("li")
+      item.textContent = value
+      return item
+    }))
+  }
+  jobResult.hidden = false
+})
 
 start.addEventListener("click", () => {
   if (start.disabled) return
@@ -363,6 +405,97 @@ async function resolveApproval(approved) {
 byId("approve").addEventListener("click", () => resolveApproval(true))
 byId("reject").addEventListener("click", () => resolveApproval(false))
 
+const chatLog = byId("demo-chat-log")
+const mic = byId("mic")
+const micStatus = byId("mic-status")
+
+function chatLine(speaker, content) {
+  const item = document.createElement("li")
+  const name = document.createElement("strong")
+  name.textContent = speaker
+  item.append(name, document.createTextNode(content))
+  chatLog.append(item)
+  chatLog.scrollTop = chatLog.scrollHeight
+}
+
+// Voice never approves: only these four actions can come back from /api/chat, and approval stays Enter.
+const voiceActions = {
+  run: () => start.click(),
+  pause: () => { if (state === "running") pause.click() },
+  resume: () => { if (state === "paused") pause.click() },
+  cancel: () => cancel.click()
+}
+
+async function sendChat(text) {
+  chatLine("You", text)
+  let result
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    })
+    if (!response.ok) throw new Error(`Request failed (${response.status})`)
+    result = await response.json()
+  } catch (error) {
+    chatLine("Assistant", "I could not reach the server.")
+    return
+  }
+  chatLine("Assistant", result.reply)
+  narrator.clear()
+  narrator.enqueue(result.reply)
+  voiceActions[result.action]?.()
+}
+
+byId("demo-chat-form").addEventListener("submit", event => {
+  event.preventDefault()
+  const input = byId("demo-chat-input")
+  const message = input.value.trim()
+  if (!message) return
+  input.value = ""
+  input.focus()
+  sendChat(message)
+})
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+let recognition = null
+let listening = false
+if (!Recognition) {
+  mic.hidden = true
+  micStatus.textContent = "Voice input needs Chrome or Edge. You can still type a message below."
+} else {
+  recognition = new Recognition()
+  recognition.lang = "en-GB"
+  recognition.interimResults = false
+  recognition.maxAlternatives = 1
+  recognition.onstart = () => {
+    listening = true
+    mic.setAttribute("aria-pressed", "true")
+    mic.textContent = "Listening… (M to stop)"
+    micStatus.textContent = "Listening"
+    narrator.clear()
+  }
+  recognition.onresult = event => {
+    const text = event.results[0]?.[0]?.transcript?.trim()
+    if (text) sendChat(text)
+  }
+  recognition.onerror = event => {
+    micStatus.textContent = event.error === "not-allowed" ? "Microphone blocked. Allow it in the address bar." : `Voice input stopped (${event.error}).`
+  }
+  recognition.onend = () => {
+    listening = false
+    mic.setAttribute("aria-pressed", "false")
+    mic.textContent = "Talk (M)"
+    if (micStatus.textContent === "Listening") micStatus.textContent = ""
+  }
+  mic.addEventListener("click", () => {
+    if (listening) recognition.stop()
+    else {
+      try { recognition.start() } catch { /* already starting */ }
+    }
+  })
+}
+
 document.addEventListener("keydown", event => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
   if (event.key === "Escape") {
@@ -372,6 +505,11 @@ document.addEventListener("keydown", event => {
     return
   }
   if (event.target.closest("input, textarea, select, button, a, [contenteditable]")) return
+  if (event.key.toLowerCase() === "m" && !mic.hidden) {
+    event.preventDefault()
+    mic.click()
+    return
+  }
   if (event.code === "Space" && !pause.disabled) {
     event.preventDefault()
     pause.click()

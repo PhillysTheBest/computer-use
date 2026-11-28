@@ -28,6 +28,27 @@
   <p id="notice" role="alert" hidden></p>
 
   <main class="stage">
+    <section class="panel job-panel" aria-labelledby="job-heading">
+      <h2 id="job-heading">Read a job posting</h2>
+      <form id="job-form">
+        <label for="job-url">Job posting URL</label>
+        <div class="job-actions">
+          <input id="job-url" type="text" inputmode="url" autocomplete="url" required>
+          <button type="submit" id="read-job">Read job</button>
+          <button type="button" id="use-demo-job" class="secondary">Use demo posting</button>
+        </div>
+      </form>
+      <p id="job-progress" role="status" hidden></p>
+      <div id="job-result" hidden>
+        <h3 id="job-title"></h3>
+        <p id="job-description"></p>
+        <h4>Keywords</h4>
+        <ul id="job-keywords"></ul>
+        <h4>Requirements</h4>
+        <ul id="job-requirements"></ul>
+      </div>
+    </section>
+
     <section class="screen-card" aria-labelledby="screen-heading">
       <div class="screen-head">
         <h2 id="screen-heading">Agent's browser <span class="muted">· H cloud computer use</span></h2>
@@ -86,6 +107,21 @@
         <h2 id="activity-heading">Narration</h2>
         <p class="muted" id="idle-log">Every step is spoken before it happens.</p>
         <ol id="log" role="log" aria-label="Agent activity"></ol>
+      </section>
+
+      <section class="panel demo-chat" aria-labelledby="demo-chat-heading">
+        <h2 id="demo-chat-heading">Voice assistant</h2>
+        <p class="muted" id="demo-chat-help">Press M or the button and talk, or type. Try "apply", "pause", "where are you". It cannot approve: press Enter for that.</p>
+        <button type="button" id="mic" aria-pressed="false">Talk (M)</button>
+        <p class="muted" id="mic-status" role="status"></p>
+        <ul id="demo-chat-log" role="log" aria-label="Voice assistant messages"></ul>
+        <form id="demo-chat-form">
+          <label for="demo-chat-input">Message</label>
+          <div class="demo-chat-compose">
+            <input id="demo-chat-input" aria-describedby="demo-chat-help" maxlength="500" required>
+            <button type="submit">Send</button>
+          </div>
+        </form>
       </section>
     </aside>
 

@@ -75,9 +75,10 @@ def chat(body: ChatIn) -> dict:
         return {"reply": _STATUS_LINES.get(state, "I'm working."), "action": None}
     if llm.available():
         try:
-            reply = llm.complete(f"Current app state: {state}. User said: {body.text}", max_tokens=120,
+            reply = llm.complete(f"Current app state: {state}. User said: {body.text}", max_tokens=400,
                                  system=_SYSTEM).strip()
-            return {"reply": " ".join(reply.split()[:40]), "action": None}
+            if reply:
+                return {"reply": " ".join(reply.split()[:40]), "action": None}
         except Exception:
             pass
     return {"reply": "I can start, pause, resume or cancel the application, or tell you where I am.", "action": None}
