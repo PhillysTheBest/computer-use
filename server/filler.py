@@ -434,6 +434,12 @@ class FillerRun:
 
     def cancel(self) -> None:
         if not self.active:
+            if events.STATE.get("state") == "verifying":
+                # The filler worker has exited and the verifier (P3) runs its own H session. Leaving
+                # 'verifying' is what its watcher waits for: it cancels that session and drops the receipt.
+                events.STATE["cancelled"] = True
+                events.emit("status", state="cancelled")
+                return
             raise NoRun("no active run")
         self._cancelled = True
         events.STATE["cancelled"] = True  # gate tools can stop waiting on this

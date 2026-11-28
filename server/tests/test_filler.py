@@ -421,3 +421,14 @@ def test_cancel_while_starting_stops_the_session_once_it_exists(monkeypatch):
 def test_cancel_without_a_run_still_raises():
     with pytest.raises(filler.NoRun):
         filler.FillerRun(client_factory=lambda: None).cancel()
+
+
+def test_esc_during_verifying_cancels_after_the_filler_exited():
+    # Young (#19, 87b8479): POST /api/cancel returned 409 here, so the verifier's H session kept running.
+    events.STATE["state"] = "verifying"
+    try:
+        filler.FillerRun(client_factory=lambda: None).cancel()
+        assert events.STATE["state"] == "cancelled" and events.STATE["cancelled"] is True
+    finally:
+        events.STATE["state"] = "idle"
+        events.STATE["cancelled"] = False
