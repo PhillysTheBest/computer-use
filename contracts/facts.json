@@ -51,7 +51,7 @@
     },
     {
       "id": "f7",
-      "kind": "location",
+      "kind": "contact",
       "field": "city",
       "text": "Based in London",
       "value": "London",
@@ -59,7 +59,7 @@
     },
     {
       "id": "f8",
-      "kind": "location",
+      "kind": "contact",
       "field": "country",
       "text": "United Kingdom",
       "value": "United Kingdom",
