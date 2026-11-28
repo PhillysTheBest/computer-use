@@ -35,7 +35,6 @@ _latest = None
 _contract = Path(__file__).resolve().parents[1] / "contracts/form-fields.json"
 _labels = {f["label"]: f["name"] for f in json.loads(_contract.read_text())["fields"]}
 _labels["Skills"] = "skills"
-RETRIES = 1  # one more verifier session after a transient failure (about 30-90 s extra)
 
 
 class ObservedField(BaseModel):
@@ -118,6 +117,9 @@ def _norm(field, value):
     if field == "skills":
         return tuple(sorted(part.strip() for part in text.split(",") if part.strip()))
     return text
+
+
+RETRIES = 1  # one more verifier session after a transient failure (about 30-90 s extra)
 
 
 def _transient(exc):
