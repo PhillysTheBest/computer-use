@@ -1,24 +1,27 @@
-"""One swappable text-completion function for the tailoring step (issue #47).
+"""One swappable text-completion function for tailoring and the voice agent (issues #47, voice).
 
-`complete(prompt)` uses the Anthropic Messages API when ANTHROPIC_API_KEY is set (env or repo
-.env). Without a key it raises LLMUnavailable and callers fall back to the deterministic
-templates in server/tailor.py, so the demo never depends on an LLM key.
-Only fake CV text may be sent here. The key is never logged.
+complete(prompt, system=None) picks the first provider whose key is set (env or repo .env):
+  XAI_API_KEY       -> xAI Grok   (https://api.x.ai/v1, OpenAI-compatible)
+  GROQ_API_KEY      -> Groq       (https://api.groq.com/openai/v1, OpenAI-compatible)
+  ANTHROPIC_API_KEY -> Anthropic  (Messages API)
+Without a key it raises LLMUnavailable and callers use their deterministic fallback, so the
+demo never depends on an LLM key. Writing only: browser actions always go through the H agent.
+Only demo CV text may be sent here. Keys are never logged.
 """
 import os
 
 import httpx
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+# (env var, base url, default model, model env override)
+_OPENAI_COMPAT = [
+    ("XAI_API_KEY", "https://api.x.ai/v1", "grok-4", "XAI_MODEL"),
+    ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL"),
+]
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 
 
 class LLMUnavailable(RuntimeError):
     pass
-
-
-def available() -> bool:
-    _load_env()
-    return bool(os.getenv("ANTHROPIC_API_KEY"))
 
 
 def _load_env():
@@ -29,20 +32,37 @@ def _load_env():
     load_dotenv()
 
 
-def complete(prompt: str, max_tokens: int = 1200, timeout: float = 60.0) -> str:
+def provider() -> str | None:
     _load_env()
+    for var, *_ in _OPENAI_COMPAT:
+        if os.getenv(var):
+            return var.split("_")[0].lower()
+    return "anthropic" if os.getenv("ANTHROPIC_API_KEY") else None
+
+
+def available() -> bool:
+    return provider() is not None
+
+
+def complete(prompt: str, max_tokens: int = 1200, timeout: float = 60.0, system: str | None = None) -> str:
+    _load_env()
+    for var, base, model, model_env in _OPENAI_COMPAT:
+        key = os.getenv(var)
+        if key:
+            messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+            resp = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"},
+                              json={"model": os.getenv(model_env, model), "max_tokens": max_tokens, "messages": messages},
+                              timeout=timeout)
+            resp.raise_for_status()
+            return resp.json()["choices"][0]["message"]["content"]
     key = os.getenv("ANTHROPIC_API_KEY")
     if not key:
-        raise LLMUnavailable("ANTHROPIC_API_KEY is not set")
-    resp = httpx.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-        json={
-            "model": os.getenv("ANTHROPIC_MODEL", DEFAULT_MODEL),
-            "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": prompt}],
-        },
-        timeout=timeout,
-    )
+        raise LLMUnavailable("no XAI_API_KEY, GROQ_API_KEY or ANTHROPIC_API_KEY set")
+    body = {"model": os.getenv("ANTHROPIC_MODEL", DEFAULT_ANTHROPIC_MODEL), "max_tokens": max_tokens,
+            "messages": [{"role": "user", "content": prompt}]}
+    if system:
+        body["system"] = system
+    resp = httpx.post("https://api.anthropic.com/v1/messages",
+                      headers={"x-api-key": key, "anthropic-version": "2023-06-01"}, json=body, timeout=timeout)
     resp.raise_for_status()
     return "".join(b.get("text", "") for b in resp.json().get("content", []) if b.get("type") == "text")

@@ -64,7 +64,8 @@ def test_llm_error_falls_back(monkeypatch):
 
 
 def test_complete_without_key_raises(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for v in ("XAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(v, raising=False)
     monkeypatch.setattr(llm, "_load_env", lambda: None)
     try:
         llm.complete("hi")
