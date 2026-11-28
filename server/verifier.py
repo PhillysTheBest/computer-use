@@ -35,6 +35,7 @@ _latest = None
 _contract = Path(__file__).resolve().parents[1] / "contracts/form-fields.json"
 _labels = {f["label"]: f["name"] for f in json.loads(_contract.read_text())["fields"]}
 _labels["Skills"] = "skills"
+RETRIES = 1  # one more verifier session after a transient failure (about 30-90 s extra)
 
 
 class ObservedField(BaseModel):
@@ -119,6 +120,29 @@ def _norm(field, value):
     return text
 
 
+def _transient(exc):
+    """Worth one more session: network blips, rate limits, server errors, or no valid answer.
+
+    Not: a missing PUBLIC_BASE_URL or other setup error, or a 4xx such as a bad key.
+    """
+    import httpx
+    from hai_agents.core.api_error import ApiError
+    from pydantic import ValidationError
+
+    if isinstance(exc, ApiError):
+        return exc.status_code is None or exc.status_code == 429 or exc.status_code >= 500
+    return isinstance(exc, (httpx.TransportError, ValidationError, RuntimeError, TimeoutError))
+
+
+def observe_with_retry(should_stop, retries=RETRIES):
+    for attempt in range(retries + 1):
+        try:
+            return observe(should_stop=should_stop)
+        except Exception as exc:
+            if attempt == retries or should_stop() or not _transient(exc):
+                raise
+
+
 def build_receipt(job_url, records, observed, session, replay, filler_session, filler_replay,
                   submission_ref=None):
     seen = {}
@@ -180,7 +204,7 @@ def start_verifier(job_url):
     def run():
         global _latest
         try:
-            receipt = build_receipt(job_url, records, *observe(should_stop=lambda: not current()), session, replay, _submission_reference())
+            receipt = build_receipt(job_url, records, *observe_with_retry(lambda: not current()), session, replay, _submission_reference())
             if current():
                 _latest = receipt
                 events.emit("receipt", receipt=receipt)
