@@ -72,8 +72,9 @@ class FakeEvents:
             self.STATE["state"] = fields["state"]
 
 
-def _run_verifier(monkeypatch, observe, before_thread=None):
+def _run_verifier(monkeypatch, observe, before_thread=None, submission_ref=None):
     fake = FakeEvents()
+    monkeypatch.setattr(verifier, "_submission_reference", lambda: submission_ref)
     monkeypatch.setitem(sys.modules, "events", fake)
     monkeypatch.setattr(verifier, "_latest", None)
     monkeypatch.setattr(verifier, "observe", observe)
@@ -96,7 +97,8 @@ def _run_verifier(monkeypatch, observe, before_thread=None):
 def test_start_verifier_emits_receipt_then_done(monkeypatch):
     observed = verifier.VerifierResult(reference="VA-DEMO04", fields=[
         {"field": "Full name", "value": "Demo"}, {"field": "Cover note (optional)", "value": "Left blank"}])
-    fake = _run_verifier(monkeypatch, lambda: (observed, "verifier-1", "https://share/verifier-1"))
+    fake = _run_verifier(monkeypatch, lambda: (observed, "verifier-1", "https://share/verifier-1"),
+                         submission_ref="VA-DEMO04")
     types = [t for t, _ in fake.events]
     assert types == ["status", "receipt", "status"]
     assert fake.events[0][1]["state"] == "verifying" and fake.events[2][1]["state"] == "done"
@@ -105,6 +107,7 @@ def test_start_verifier_emits_receipt_then_done(monkeypatch):
     assert receipt["replay_url"] == "https://share/filler-1"
     assert receipt["verifier_replay_url"] == "https://share/verifier-1"
     assert receipt["confirmation_id"] == "VA-DEMO04"
+    assert receipt["submitted"] is True
     assert [r["checked"] for r in receipt["fields"]] == [True, True]
     assert verifier._latest == receipt
 
@@ -137,3 +140,20 @@ def test_replay_link_falls_back_to_agent_view(monkeypatch):
         sessions = Sessions()
     monkeypatch.delenv("HAI_REGION", raising=False)
     assert verifier._replay_link(Client(), "abc") == "https://platform.eu.hcompany.ai/agent-view/abc"
+
+
+def test_submitted_only_when_page_shows_stored_reference():
+    observed = verifier.VerifierResult(reference="VA-AAAAAA", fields=[{"field": "Full name", "value": "Demo"}])
+    records = [dict(field="full_name", value="Demo", source="f1")]
+    build = lambda ref: verifier.build_receipt("demo", records, observed, "v", "r", "f", "fr", ref)["submitted"]
+    assert build("VA-AAAAAA") is True
+    assert build("VA-BBBBBB") is False  # stale or different submission
+    assert build(None) is False  # nothing was submitted
+
+
+def test_submission_reference_reads_gate(monkeypatch):
+    import gate
+    monkeypatch.setattr(gate.GATE, "submission", None)
+    assert verifier._submission_reference() is None
+    monkeypatch.setattr(gate.GATE, "submission", {"reference": "VA-XYZ123"})
+    assert verifier._submission_reference() == "VA-XYZ123"
