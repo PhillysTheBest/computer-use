@@ -1,0 +1,274 @@
+﻿import { createNarrator } from "./narration.mjs"
+
+const byId = id => document.getElementById(id)
+const start = byId("start")
+const pause = byId("pause")
+const cancel = byId("cancel")
+const questionPanel = byId("question-panel")
+const approvalPanel = byId("approval-panel")
+const answer = byId("answer")
+const log = byId("log")
+const statusNode = byId("status")
+const notice = byId("notice")
+const liveView = byId("live-view")
+const tamper = byId("tamper")
+const mute = byId("mute")
+
+const narrator = createNarrator({
+  speech: window.speechSynthesis,
+  makeUtterance: line => {
+    const utterance = new SpeechSynthesisUtterance(line)
+    utterance.lang = "en-GB"
+    return utterance
+  }
+})
+mute.disabled = !window.speechSynthesis
+mute.addEventListener("change", () => narrator.setMuted(mute.checked))
+
+const states = {
+  idle: "Ready to start",
+  starting: "Starting the agent",
+  running: "Filling the application",
+  paused: "Paused",
+  asking: "Waiting for your answer",
+  approving: "Waiting for your approval",
+  submitting: "Submitting the demo application",
+  verifying: "Checking the confirmation",
+  done: "Run complete",
+  cancelled: "Run cancelled",
+  failed: "Run failed"
+}
+const terminal = new Set(["idle", "done", "cancelled", "failed"])
+const pausable = new Set(["running", "paused"])
+let state = "idle"
+let questionId
+let approvalId
+let requestPending = false
+let connected = false
+let lastIntent
+
+function setNotice(message) {
+  notice.textContent = message
+  notice.hidden = !message
+}
+
+function updateControls() {
+  start.disabled = !connected || requestPending || !terminal.has(state)
+  pause.disabled = !connected || requestPending || !pausable.has(state)
+  pause.textContent = state === "paused" ? "Resume" : "Pause"
+  cancel.disabled = !connected || requestPending || terminal.has(state)
+  tamper.disabled = !connected || requestPending || state !== "approving"
+  for (const button of [byId("approve"), byId("reject"), byId("answer-form").querySelector("button")]) {
+    button.disabled = !connected || requestPending
+  }
+}
+
+function closeQuestion() {
+  questionId = undefined
+  questionPanel.hidden = true
+}
+
+function closeApproval() {
+  approvalId = undefined
+  approvalPanel.hidden = true
+}
+
+function setState(next) {
+  if (!Object.hasOwn(states, next)) return
+  state = next
+  statusNode.textContent = states[state]
+  if (terminal.has(state)) {
+    closeQuestion()
+    closeApproval()
+    if (state !== "done") narrator.clear()
+  }
+  updateControls()
+}
+
+function caption(text, ts) {
+  if (!text) return
+  const timestamp = new Date(ts)
+  const time = document.createElement("time")
+  time.dateTime = timestamp.toISOString()
+  time.textContent = timestamp.toLocaleTimeString("en-GB")
+  const line = document.createElement("span")
+  line.textContent = text
+  const row = document.createElement("li")
+  row.append(time, line)
+  const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 20
+  log.append(row)
+  byId("idle-log").hidden = true
+  if (wasAtBottom) log.scrollTop = log.scrollHeight
+  narrator.enqueue(text)
+}
+
+function displayFields(fields) {
+  const list = byId("approval-fields")
+  list.replaceChildren()
+  for (const field of fields) {
+    const label = document.createElement("dt")
+    label.textContent = field.field
+    const value = document.createElement("dd")
+    value.textContent = field.value || "Left blank"
+    list.append(label, value)
+  }
+}
+
+function showLiveView(url) {
+  try {
+    const view = new URL(url)
+    if (view.protocol !== "https:" && view.protocol !== "http:") return
+    liveView.querySelector("a").href = view.href
+    liveView.hidden = false
+  } catch {
+    liveView.hidden = true
+  }
+}
+
+function handleEvent(event) {
+  switch (event.type) {
+    case "status":
+      setState(event.state)
+      break
+    case "narration": {
+      const line = event.text.trim()
+      if (line !== lastIntent) caption(line, event.ts)
+      lastIntent = line
+      break
+    }
+    case "question":
+      if (questionId === event.call_id) break
+      questionId = event.call_id
+      byId("question").textContent = event.question
+      answer.value = ""
+      questionPanel.hidden = false
+      answer.focus()
+      lastIntent = undefined
+      narrator.clear()
+      caption(event.question, event.ts)
+      break
+    case "approval":
+      if (approvalId === event.call_id) break
+      approvalId = event.call_id
+      byId("approval-summary").textContent = event.summary
+      displayFields(event.fields)
+      approvalPanel.hidden = false
+      byId("approval-heading").focus()
+      lastIntent = undefined
+      narrator.clear()
+      caption(event.summary, event.ts)
+      break
+    case "approval_result":
+      if (!event.approved) setNotice(event.reason || "Approval declined")
+      break
+    case "live_view":
+      showLiveView(event.url)
+      break
+    case "error":
+      setNotice(event.message)
+      break
+  }
+}
+
+const stream = new EventSource("/api/stream")
+stream.onopen = () => {
+  connected = true
+  updateControls()
+  if (notice.textContent === "Connecting to the agent server…") setNotice("")
+}
+stream.onmessage = message => {
+  try {
+    handleEvent(JSON.parse(message.data))
+  } catch {
+    setNotice("An agent update could not be read.")
+  }
+}
+stream.onerror = () => {
+  connected = false
+  setNotice("Connecting to the agent server…")
+  updateControls()
+}
+
+async function post(path, body = {}) {
+  if (requestPending || !connected) return false
+  requestPending = true
+  updateControls()
+  setNotice("")
+  try {
+    const response = await fetch(`/api/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}))
+      throw new Error(payload.detail || payload.message || `Request failed (${response.status})`)
+    }
+    return true
+  } catch (error) {
+    setNotice(error.message)
+    return false
+  } finally {
+    requestPending = false
+    updateControls()
+  }
+}
+
+start.addEventListener("click", () => {
+  if (start.disabled) return
+  lastIntent = undefined
+  narrator.clear()
+  log.replaceChildren()
+  byId("idle-log").hidden = false
+  liveView.hidden = true
+  tamper.checked = false
+  post("run")
+})
+pause.addEventListener("click", () => {
+  if (!pause.disabled) post(state === "paused" ? "resume" : "pause")
+})
+cancel.addEventListener("click", () => {
+  if (!cancel.disabled) post("cancel")
+})
+tamper.addEventListener("change", async () => {
+  const next = tamper.checked
+  if (!await post("tamper", { on: next })) tamper.checked = !next
+})
+byId("answer-form").addEventListener("submit", async event => {
+  event.preventDefault()
+  const callId = questionId
+  if (callId && await post("answer", { call_id: callId, answer: answer.value.trim() }) && questionId === callId) {
+    closeQuestion()
+  }
+})
+
+async function resolveApproval(approved) {
+  const callId = approvalId
+  if (callId && await post("approve", { call_id: callId, approved }) && approvalId === callId) {
+    closeApproval()
+  }
+}
+
+byId("approve").addEventListener("click", () => resolveApproval(true))
+byId("reject").addEventListener("click", () => resolveApproval(false))
+
+document.addEventListener("keydown", event => {
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
+  if (event.key === "Escape") {
+    event.preventDefault()
+    if (approvalId) resolveApproval(false)
+    else cancel.click()
+    return
+  }
+  if (event.target.closest("input, textarea, select, button, a, [contenteditable]")) return
+  if (event.code === "Space" && !pause.disabled) {
+    event.preventDefault()
+    pause.click()
+  }
+  if (event.key === "Enter" && approvalId) {
+    event.preventDefault()
+    resolveApproval(true)
+  }
+})
+
+updateControls()
