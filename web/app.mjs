@@ -321,11 +321,31 @@ function handleEvent(event) {
 }
 
 const acceptEvent = createReplayFilter()
+// Connection state lives in its own polite status line, so a dropped stream never reads as an
+// agent failure. The run itself continues on the server; the replay filter restores what was missed.
+const connectionNode = byId("connection")
+let everConnected = false
+let lostConnection = false
+let connectionTimer
+function setConnection(text, kind) {
+  clearTimeout(connectionTimer)
+  connectionNode.textContent = text
+  connectionNode.dataset.kind = kind || ""
+  connectionNode.hidden = !text
+}
+
 const stream = new EventSource("/api/stream")
 stream.onopen = () => {
   connected = true
   updateControls()
-  if (notice.textContent === "Connecting to the agent server…") setNotice("")
+  if (lostConnection) {
+    setConnection("Reconnected. Progress restored.", "ok")
+    connectionTimer = setTimeout(() => setConnection(""), 3000)
+  } else {
+    setConnection("")
+  }
+  everConnected = true
+  lostConnection = false
 }
 stream.onmessage = message => {
   try {
@@ -337,7 +357,12 @@ stream.onmessage = message => {
 }
 stream.onerror = () => {
   connected = false
-  setNotice("Connecting to the agent server…")
+  if (everConnected) {
+    lostConnection = true
+    setConnection("Connection lost. Reconnecting… The run keeps going on the server.", "lost")
+  } else {
+    setConnection("Connecting to the agent server…", "lost")
+  }
   updateControls()
 }
 
