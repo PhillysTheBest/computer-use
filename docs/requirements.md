@@ -19,9 +19,9 @@ Drawn from `docs/project-one-pager.md` and `docs/task-board.md`. Status as of 14
 | Requirement | Status |
 |---|---|
 | Live view of the agent's screen in the dashboard | done (PR #35, `screen` events) |
-| The approval panel shows the review page's real values | PR #40 |
-| Esc during verification also stops the verifier's H session | PR #39 |
-| Esc before the browser boots stops the H session | open, P1 (filler) |
+| The approval panel shows the review page's real values | done (PR #40) |
+| Esc during verification also stops the verifier's H session | done (PR #39) |
+| Esc before the browser boots stops the H session | PR #54 (P1) |
 | A one-command start (`uvicorn` plus tunnel plus `PUBLIC_BASE_URL`) | PR #38 |
 
 ## Could have (not started until the MVP works end to end)
