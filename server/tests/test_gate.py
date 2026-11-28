@@ -115,7 +115,7 @@ def test_ask_user_unblocks_on_answer_and_is_idempotent(client, events):
     # the SDK may run a tool twice: the same call returns the same answer without asking again
     assert gate.ask_user_impl("right_to_work", "Do you have the right to work in the UK?") == {"answer": "Yes"}
     assert [e["type"] for e in events].count("question") == 1
-    assert client.post("/api/answer", json={"call_id": "ask-999", "answer": "x"}).status_code == 404
+    assert client.post("/api/answer", json={"call_id": "ask-0", "answer": "x"}).status_code == 404
 
 
 def test_ask_user_timeout_returns_blank(events):
@@ -250,3 +250,14 @@ def test_submission_rejects_fields_that_differ_from_the_approved_page(client, ev
     assert r.status_code == 403
     assert r.json()["reason"] == "submitted fields differ from the approved page"
     assert client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS}).status_code == 200
+
+
+def test_call_ids_stay_unique_across_reset(events):
+    # web/app.mjs ignores a question whose call_id it already showed; a timed-out or cancelled
+    # question in run 1 must not hide run 2's question
+    gate.ask_user_impl("salary", "Expected salary?", timeout=0.05)
+    first = wait_for(events, "question")["call_id"]
+    gate.reset()
+    events.clear()
+    gate.ask_user_impl("salary", "Expected salary?", timeout=0.05)
+    assert wait_for(events, "question")["call_id"] != first
