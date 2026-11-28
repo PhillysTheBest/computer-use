@@ -17,6 +17,9 @@ Every reference repo is cloned into `reference/` (gitignored). Read its licence 
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/qa/shared.py` `build_reviewer_agent()` / `ReviewResult` | `server/verifier.py` (PR #28) | Young's Codex |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/_shared.py` `browser_env()` | `server/verifier.py` (PR #28) | Young's Codex |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/extract_anything/functions/_common.py` `run_extraction()` / `parse_answer()` | `server/verifier.py` (PR #28) | Young's Codex |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/_shared.py` `browser_env()`, `_event_tailer()` (long-poll loop), `_extract_body()` (idea) | `server/filler.py` (P1) | TYK3's Claude Code |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/main.py` `_run_watched()` (TransportError retry), `tooled()` (inline Agent with tools) | `server/filler.py` (P1) | TYK3's Claude Code |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/qa/shared.py` `_parse_skill_file()` | `server/filler.py` `load_skill()` (P1) | TYK3's Claude Code |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/local_tools.py` `build_record_tool()` (`@tool` local-tool pattern, docstring-as-instructions) | `server/gate.py` `build_gate_tools()` (PR for #16) | Philbert's Claude Code |
 
 Declare everything ported here in the submission text as well.

@@ -1,4 +1,4 @@
-﻿# MIT License
+# MIT License
 # 
 # Copyright (c) 2026 H Company
 # 
@@ -79,11 +79,31 @@ def observe():
     answer = result.answer
     parsed = (VerifierResult.model_validate_json(answer) if isinstance(answer, str)
               else VerifierResult.model_validate(answer))
+    return parsed, handle.id, _replay_link(client, handle.id)
+
+
+def _replay_link(client, session_id):
+    """Public no-login share link (as in hello.py), else the Agent View URL."""
+    try:
+        path = getattr(client.sessions.share_session(session_id), "share_url", None)
+        if path:
+            return path if path.startswith("http") else client._client_wrapper.get_base_url().split("/api")[0] + path
+    except Exception:
+        pass
     host = "platform.hcompany.ai" if os.getenv("HAI_REGION", "EU").upper() == "US" else "platform.eu.hcompany.ai"
-    return parsed, handle.id, f"https://{host}/agent-view/{handle.id}"
+    return f"https://{host}/agent-view/{session_id}"
 
 
-def build_receipt(job_url, records, observed, session, replay, filler_session, filler_replay):
+def _norm(field, value):
+    """Compare like a reader: trim, collapse spaces, ignore case; skills as an unordered list."""
+    text = " ".join(str(value).split()).casefold()
+    if field == "skills":
+        return tuple(sorted(part.strip() for part in text.split(",") if part.strip()))
+    return text
+
+
+def build_receipt(job_url, records, observed, session, replay, filler_session, filler_replay,
+                  submission_ref=None):
     seen = {}
     for item in observed.fields:
         key = _labels.get(item.field, item.field)
@@ -92,9 +112,10 @@ def build_receipt(job_url, records, observed, session, replay, filler_session, f
     counts = dict(from_cv=0, from_user=0, blank=0)
     for record in records:
         field, value, source = (record[k] for k in ("field", "value", "source"))
-        values = seen.get(_labels.get(field, field), [])
+        key = _labels.get(field, field)
+        values = seen.get(key, [])
         expected = "Left blank" if value == "" else value
-        checked = values == [expected]
+        checked = len(values) == 1 and _norm(key, values[0]) == _norm(key, expected)
         row = dict(field=field, value=value, source=source, checked=checked)
         if not checked:
             row["seen_value"] = values[0] if len(values) == 1 else None
@@ -102,7 +123,9 @@ def build_receipt(job_url, records, observed, session, replay, filler_session, f
         counts[{"blank": "blank", "user": "from_user"}.get(source, "from_cv")] += 1
     if not fields:
         raise ValueError("No filler records available")
-    return dict(job_url=job_url, submitted=False, confirmation_id=observed.reference,
+    # Submitted only when the page the verifier read shows the reference the gate stored on POST /api/submission.
+    submitted = submission_ref is not None and observed.reference == submission_ref
+    return dict(job_url=job_url, submitted=submitted, confirmation_id=observed.reference,
                 counts=counts, fields=fields, filler_session=filler_session,
                 verifier_session=session, replay_url=filler_replay or replay,
                 verifier_replay_url=replay, checked_at=datetime.now(timezone.utc).isoformat())
@@ -113,6 +136,16 @@ def latest_receipt():
     if _latest is None:
         raise HTTPException(404, "No receipt yet")
     return _latest
+
+
+def _submission_reference():
+    """Reference of the stored submission (GET /api/submission), or None."""
+    try:
+        import gate
+    except ImportError:
+        return None
+    sub = gate.GATE.submission
+    return sub["reference"] if sub else None
 
 
 def start_verifier(job_url):
@@ -130,7 +163,7 @@ def start_verifier(job_url):
     def run():
         global _latest
         try:
-            receipt = build_receipt(job_url, records, *observe(), session, replay)
+            receipt = build_receipt(job_url, records, *observe(), session, replay, _submission_reference())
             if current():
                 _latest = receipt
                 events.emit("receipt", receipt=receipt)
@@ -141,3 +174,16 @@ def start_verifier(job_url):
                 events.emit("status", state="failed", session_id=session)
 
     threading.Thread(target=run, name="confirmation-verifier", daemon=True).start()
+
+
+if __name__ == "__main__":  # live check: python server/verifier.py --live (needs a submission on PUBLIC_BASE_URL)
+    import sys
+
+    if "--live" not in sys.argv:
+        sys.exit("usage: python server/verifier.py --live")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from hai_client import load_dotenv
+
+    load_dotenv()
+    observed, session_id, replay = observe()
+    print(json.dumps(dict(session=session_id, replay=replay, observed=observed.model_dump()), indent=2))
