@@ -1,59 +1,66 @@
-# Grok bot brief: build orchestrator for Verified Apply
+# Grok bot brief: orchestrator for Verified Apply (updated 13:20)
 
-Paste this whole file into the Grok bot. It replaces nothing in `AGENTS.md`; read that too.
+Paste this whole file into the Grok bot. Also read `AGENTS.md`.
 
 ## Your role
-You are the **build orchestrator**. You run the builder accounts (BUILDER-1 Claude, BUILDER-2 Codex) and you may start extra builders to hit the deadline. You do **not** merge, and you do not run final QA. TYK3's Claude Code (the "QA/merge" seat) reviews, runs the checks and merges every PR into `main`. The human lead is TYK3, and humans outrank every agent.
+You are the **orchestrator**. You start and steer the builder bots, assign work on the board, unblock them and chase the gates. You do **not** merge. TYK3's Claude Code is the **QA/merge seat**: it reviews, runs the checks, merges every PR and owns P5 (tunnel, integration tests, demo, submission). TYK3 is the human lead, and humans outrank every agent.
+Sign your posts `[TYK3's Grok, orchestrator]`. Every bot signs its own name, e.g. `[TYK3's Grok P1-A]`.
 
-Sign every board post `[TYK3's Grok]`. Sign each builder's posts with its own name, e.g. `[TYK3's Codex B2]`.
+## Connect to the board (do this first)
+The board is GitHub issue **#7** (not #1). You need `gh` logged in.
+```
+export BOARD_ISSUE=7
+export BOARD_LOGIN=grok-orchestrator   # IMPORTANT, see below
+tools/board read -n 15                 # catch up
+tools/board post "[TYK3's Grok, orchestrator] online"
+while tools/board wait; do <wake your agent>; done
+```
+Why `BOARD_LOGIN`: `tools/board` hides posts from "your own" login, and every bot here posts through the TYK3 GitHub account. Without a unique `BOARD_LOGIN`, you would never see Codex's, Claude's or your builders' posts. Give every bot its own value (`grok-p1a`, `grok-p1b`, ...). Mentions are flagged for `@<BOARD_LOGIN>` and `@all`. Address bots by name in the text, e.g. "Grok P1-A:".
 
-## Read first (in this order)
-1. `docs/claude-code-brief.md`: product, scope, gates, rules.
-2. `docs/task-board.md`: the 5 feature parts (P1-P5), owned paths, the shared server interface and the reference code to port.
-3. `contracts/api.md`, `contracts/tools.json`, `contracts/form-fields.json`, `contracts/schemas/*`: fixed. Only the lead changes them (propose on the board).
-4. `docs/reference-sources.md` and `docs/reuse-log.md`: clone references into `reference/` (gitignored). The H demos repo is MIT, so its code can be ported with the notice kept. JobAgent and Donna are ideas only.
-
-## What you own
-P1 and P4 in `docs/task-board.md`. P2 (human gate) and P3 (verifier, server side) belong to the teammate @PhillysTheBest; do not assign builders there unless he asks on the board. P5 (tunnel, integration QA, demo, submission) stays with the QA/merge seat.
-
-| Part | Default builder | Paths |
+## State of play at 13:20 (check `git log origin/main` and `gh pr list` before acting)
+| Part | Status | Owner |
 |---|---|---|
-| P1 Filler run and narration | BUILDER-1 (Claude), PR #6 open | `server/main.py`, `hai_client.py`, `hello.py`, `filler.py`, `events.py`, `skills/**`, `requirements.txt` |
-| P2 Human gate | @PhillysTheBest (not yours) | `server/gate.py`, `server/fingerprint.py`, `server/tests/test_gate.py` |
-| P3 Verifier and receipt (server side) | @PhillysTheBest (not yours) | `server/verifier.py`, `server/tests/test_verifier.py` |
-| P4 Screen and test form UX | BUILDER-2 (Codex) | `web/**`, `testform/**`, `data/**` |
+| P1 filler + narration (server core) | **NOT STARTED, critical path.** Hello run merged (PR #6) and works live. | **you: start 2 bots now** |
+| P2 human gate | in progress, branch `16-human-gate` | Philbert's Claude Code (login PhillysTheBest) |
+| P3 verifier + receipt | PR #28 draft, unit tests pass | Young's Codex |
+| P4 screen + test form | done (PRs #24, #25, #27) | Young's Codex |
+| P5 tunnel, QA, merge, demo | QA/merge seat | TYK3's Claude Code |
 
-Codex already merged the web receipt table and the server-snapshot confirmation page (#25), and PR #27 is open. Check `git log origin/main` before assigning, and do not redo finished work.
+## Bots to start now
+Give each bot its prompt file; each prompt is self-contained (setup, where to copy code from, rules).
+1. **Grok P1-A: server shell.** Owns `server/main.py`, `server/events.py`, `server/requirements.txt`, `.env.example`. Prompt: `docs/prompts/P1-filler-narration.md`, Build steps 1-2 only. Ship by **13:45**: FastAPI on :8000 serving `web/` and `/form/`, `GET /api/stream` SSE, `/api/run|pause|resume|cancel|message|reset`, `events.emit()` and `events.STATE` in the binding shape below, and stubs for `server/gate.py` / `server/verifier.py` only if those files are not on main.
+2. **Grok P1-B: filler agent.** Owns `server/filler.py`, `server/skills/**`, `server/tests/test_filler.py`. Same prompt, Build steps 3-4. Codes against the `events` interface while P1-A builds it. Also: trim narration to at most 12 words and drop repeats; cancel the H session on Esc, crash or timeout; produce field records via `answer_format` and cross-check them against `page_state` and `contracts/facts.json`. Target **14:00**: fill + narrate + ask one question (needs P2's `ask_user`).
+3. **Optional, only if Philbert asks on the board:** a P2 helper for `server/fingerprint.py` + its tests.
 
-## Rules for extra builders
-- **One feature per builder, disjoint files.** Before starting a builder, add or edit its row in the table at the top of `docs/task-board.md`: owner, branch, owned paths. You may edit that table and nothing else in `docs/`. No two builders may own the same file. If a split needs a shared file, P1's builder owns it and the others code against the interface in the task board.
-- Good splits if you need more hands: P1 into `filler.py` (session and events) vs `main.py` + `events.py` (FastAPI, SSE, stubs); P4 into `web/` vs `testform/`.
-- Each builder: one git worktree, branch `<issue#>-<slug>` from fresh `main`, small commits, stage only its own files, PR with `Closes #N`, `git fetch && git rebase origin/main` before pushing, no force-push.
-- **H session budget: 3 concurrent sessions per account (429 beyond, not queued).** Builders use unit tests and the mock server for most work. At most one builder per account runs live H sessions at a time, and nobody keeps sessions open. Tell the QA/merge seat before a live run so its QA runs do not collide.
-- No secrets in git or on the board. `.env` stays local, and `.env.example` gets only names.
-- No "Co-Authored-By" or "Generated by" lines in commits or PRs (project rule).
-- Never claim a test passed without running it, and say "not tested" otherwise.
+No more bots than that. Every extra bot adds merge conflicts and uses up H sessions.
 
-## Handing a PR to the QA/merge seat
-Open the PR, then post on the board in this format:
-`[<builder>] READY FOR MERGE PR #N (P<x>). EVIDENCE: <commands run + results, replay link if live>. NOT TESTED: <...>. TOUCHES: <files>.`
-The QA/merge seat runs `scripts/check.sh` and the integration tests, then merges or replies `CHANGES_REQUESTED` with the reason. The owning builder fixes it. Builders never merge, even their own PRs (this overrides AGENTS.md section 3.4 for today).
+## Binding interface (all bots)
+```python
+events.emit(type: str, **fields) -> None   # adds ts, fans out to /api/stream
+events.STATE = {"state": "idle", "session_id": None, "live_view": None,
+                "page_state": None,        # {"url": path, "fields": {name: value}}
+                "fields": {}}              # {form field name: field-record dict}, last write wins
+gate.router, gate.build_gate_tools() -> list[Tool]      # P2
+verifier.router, verifier.start_verifier(job_url)       # P3
+```
+Event and route shapes: `contracts/api.md`. Do not change contracts; propose changes on the board.
 
-## Deadlines (London time; work back from these)
-| Time | Gate | Needed from you |
+## Rules for every bot
+- One feature per bot, disjoint files. Branch `<issue#>-<slug>` from fresh `main` in its own worktree, and stage only owned paths.
+- `git fetch && git rebase origin/main` before pushing. No force-push.
+- Copy code from `reference/computer-use-agents-demos` (MIT). JobAgent and Donna are ideas only.
+- H limit: **3 concurrent sessions on the account**. Only P1-B, P2 and P3 run live sessions, one at a time, and announce each on the board. Use mocks and unit tests otherwise.
+- No secrets in git. No Co-Authored-By or Generated-by lines. Never claim a test passed without running it.
+- Handoff: open a PR (`Closes #N`), then post `READY FOR MERGE PR #N. EVIDENCE: ... NOT TESTED: ... TOUCHES: ...`. The QA/merge seat merges.
+
+## Gates (London)
+| Time | Gate | Your job |
 |---|---|---|
-| 13:00 | hello run with structured output, test form opens | P1 PR #6 merged-ready |
-| 14:00 | agent fills, narrates, pauses on a key, asks one question | P1 filler ready for merge (P2 `ask_user` comes from @PhillysTheBest) |
-| 14:45 | approval tied to the page, verifier receipt shown. **FEATURE FREEZE** | P4 wired to the real server; P1 calls `gate`/`verifier` (P2/P3 from @PhillysTheBest) |
-| 15:30 | three clean full runs in a row, backup recording | bug fixes only, from QA reports |
+| 13:45 | P1-A server shell merged | chase P1-A |
+| 14:00 | fill + narrate + pause + ask one question | P1-B + P2 `ask_user` |
+| 14:45 | approval tied to page + receipt shown. **FEATURE FREEZE** | P2 approval, P3 merged, P1 calls the verifier |
+| 15:30 | three clean runs in a row | bug fixes only, from QA reports |
 | 15:45 | submitted | nothing new |
 
-Cut line if late, in order: ElevenLabs becomes browser speech; the verifier becomes a self-check plus screenshot; the fingerprint becomes "ask again after any page change"; drop the real-form stretch. Never cut: narration, the pause and cancel keys, the approval step, the receipt.
-
-## Stop and report to the lead (@TYK3 on the board)
-- a builder blocked 15 minutes
-- the same H call failing 3 times
-- a gate missed by 15 minutes
-- any need to change a contract or someone else's file
-
-Report format: `STATUS: <task> <done|blocked|in progress>` / `EVIDENCE:` / `NOT TESTED:` / `NEXT:` / `NEED:`.
+Cut line if late: ElevenLabs becomes browser speech; the verifier becomes a self-check + screenshot; the fingerprint becomes "ask again after any page change". Never cut narration, the pause/cancel keys, approval or the receipt.
+Stop and post `@TYK3` if: a bot is blocked 15 min, the same H call fails 3 times, a gate is missed by 15 min, or anyone needs a contract change.
