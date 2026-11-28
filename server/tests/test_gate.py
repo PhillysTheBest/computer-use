@@ -49,6 +49,11 @@ def run_in_thread(fn, *args):
     return t, out
 
 
+def on_test_form(url="/form/index.html"):
+    """The test form posts page-state on every page; only a real form never does."""
+    gate.GATE.page_state = {"url": url, "fields": {}, "fingerprint": fingerprint(url, {})}
+
+
 def approve(client, events, fields=FIELDS):
     client.post("/api/page-state", json={"url": REVIEW, "fields": fields})
     t, out = run_in_thread(gate.request_approval_impl, "3 fields", [])
@@ -145,6 +150,7 @@ def test_build_gate_tools_names():
 
 
 def test_cancel_stops_waiting(events):
+    on_test_form()
     gate.STATE["cancelled"] = True
     t0 = time.time()
     assert gate.ask_user_impl("salary", "Expected salary?", timeout=30) == {"answer": ""}
@@ -161,6 +167,7 @@ def test_gate_shares_the_bare_events_module():
 
 
 def test_reset_releases_blocked_tools_and_new_run_asks_again(events):
+    on_test_form()
     t1, out1 = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
     wait_for(events, "question")
     t2, out2 = run_in_thread(gate.request_approval_impl, "x", [])
@@ -214,6 +221,7 @@ def test_cancel_during_approval_does_not_flip_state_back_to_running(client, even
 
 
 def test_reset_released_calls_emit_nothing_into_the_new_run(events):
+    on_test_form()
     t1, _ = run_in_thread(gate.ask_user_impl, "salary", "Expected salary?")
     wait_for(events, "question")
     t2, _ = run_in_thread(gate.request_approval_impl, "x", [])
@@ -261,3 +269,39 @@ def test_call_ids_stay_unique_across_reset(events):
     events.clear()
     gate.ask_user_impl("salary", "Expected salary?", timeout=0.05)
     assert wait_for(events, "question")["call_id"] != first
+
+
+def test_real_form_without_page_state_stops_at_once_and_never_allows_submit(client, events):
+    t0 = time.time()
+    result = gate.request_approval_impl("5 fields", [], timeout=30)
+    assert result == {"approved": False, "reason": gate.NOT_TEST_FORM}
+    assert time.time() - t0 < 1  # the human is not asked to wait
+    assert [e["type"] for e in events] == ["approval_result"]  # no approval panel, no status flip
+    assert client.get("/api/submit-allowed").json()["allowed"] is False
+
+
+def test_test_form_page_without_review_still_asks_the_human(client, events):
+    client.post("/api/page-state", json={"url": "/form/index.html", "fields": {}})
+    t, out = run_in_thread(gate.request_approval_impl, "x", [])
+    call = wait_for(events, "approval")  # the test form is not treated as a real form
+    client.post("/api/approve", json={"call_id": call["call_id"], "approved": True})
+    t.join(2)
+    assert out["r"]["reason"] != gate.NOT_TEST_FORM
+    # bound to the page it was given on, so the review page's fields cannot be submitted with it
+    r = client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS})
+    assert r.status_code == 403
+
+
+def test_real_job_url_stops_even_with_stale_test_form_page_state(client, events):
+    client.post("/api/page-state", json={"url": REVIEW, "fields": FIELDS})  # left over from a test-form run
+    gate.STATE["job_url"] = "https://jobs.example.com/apply/123"
+    result = gate.request_approval_impl("5 fields", [], timeout=30)
+    assert result == {"approved": False, "reason": gate.NOT_TEST_FORM}
+    assert [e["type"] for e in events] == ["approval_result"]
+    assert client.get("/api/submit-allowed").json()["allowed"] is False
+
+
+def test_test_form_job_url_keeps_the_normal_approval_flow(client, events):
+    gate.STATE["job_url"] = "https://abc.trycloudflare.com/form/index.html"
+    approve(client, events)
+    assert client.get("/api/submit-allowed").json()["allowed"] is True

@@ -211,8 +211,32 @@ def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> 
     return pending.result
 
 
+NOT_TEST_FORM = "not the test form: stop before submit and do not call request_approval again"
+TEST_FORM_START = "/form/index.html"  # the filler's default job_url path (filler.py)
+
+
+def _on_real_form() -> bool:
+    """True when this run is not on our test form (job-URL stretch), so nothing may be approved.
+
+    Two independent signals: only our test form posts page-state, and a job_url run names a page
+    other than the test form. Either one is enough, so a stale test-form page-state left over from
+    an earlier run can never turn a real form's approval into a submit.
+    """
+    job_url = STATE.get("job_url")
+    if job_url and url_path(job_url) != TEST_FORM_START:
+        return True
+    with GATE.lock:
+        return GATE.page_state is None
+
+
 def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_TIMEOUT_S) -> dict:
     key = _key("request_approval", {"summary": summary, "fields": fields})
+    if _on_real_form():
+        # Real form: never ask the human to approve, never allow a submit, and tell the agent to stop
+        # rather than "call again", which would loop until the step limit.
+        result = {"approved": False, "reason": NOT_TEST_FORM}
+        emit("approval_result", **result)
+        return result
     pending, is_new = _open_call("approve", key)
     if not is_new:
         _wait(pending.final, timeout)
