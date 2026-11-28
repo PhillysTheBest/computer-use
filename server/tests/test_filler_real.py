@@ -103,3 +103,9 @@ def test_real_form_ask_user_does_not_block_and_is_listed(monkeypatch):
     kind, f = seen[0]
     assert kind == "field" and f["field"] == "Right to work" and f["status"] == "blank" and "right to work" in f["question"]
     assert not any(k == "question" for k, _ in seen)
+
+
+def test_real_instructions_forbid_self_ticked_agreements():
+    # live Marshall Wace run: the agent ticked "I agree" (privacy/non-disclosure) with no ask_user
+    text = filler.REAL_INSTRUCTIONS.lower()
+    assert "agreement" in text and "consent" in text and "call ask_user" in text
