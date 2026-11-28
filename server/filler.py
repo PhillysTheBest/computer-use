@@ -376,6 +376,11 @@ def _start_verifier(job_url: str) -> bool:
 # ---------------------------------------------------------------- the run
 
 
+CANCEL_RECHECK_S = 2.0  # after Esc, re-check the H session this often
+CANCEL_GIVE_UP_S = 60.0  # and stop re-cancelling after this long
+_TERMINAL = {"completed", "failed", "timed_out", "interrupted"}
+
+
 class FillerRun:
     def __init__(self, client_factory: Callable[[], Any] = make_client):
         self._client_factory = client_factory
@@ -384,6 +389,7 @@ class FillerRun:
         self.handle: Any = None
         self._stop = threading.Event()
         self._cancelled = False
+        self._over = threading.Event()  # set once wait_for_completion returned (the H session settled)
 
     @property
     def active(self) -> bool:
@@ -401,7 +407,9 @@ class FillerRun:
             _reset_gate()  # no cached ask_user answers or approvals carry over between runs
             SCREENS.reset()
             self._stop.clear()
+            self._over.clear()
             self._cancelled = False
+            events.STATE["cancelled"] = False  # here, not in _run, so an Esc during "starting" is not undone
             self.handle = None
             events.emit("status", state="starting", session_id=None)
             self._thread = threading.Thread(target=self._run, args=(job_url,), daemon=True, name="filler")
@@ -425,11 +433,49 @@ class FillerRun:
         self._require().send_message(text)
 
     def cancel(self) -> None:
-        handle = self._require()
+        if not self.active:
+            if events.STATE.get("state") == "verifying":
+                # The filler worker has exited and the verifier (P3) runs its own H session. Leaving
+                # 'verifying' is what its watcher waits for: it cancels that session and drops the receipt.
+                events.STATE["cancelled"] = True
+                events.emit("status", state="cancelled")
+                return
+            raise NoRun("no active run")
         self._cancelled = True
         events.STATE["cancelled"] = True  # gate tools can stop waiting on this
-        handle.cancel()
+        handle = self.handle
+        if handle is not None:  # else Esc came while "starting": _run cancels as soon as the session exists
+            self._cancel_until_stopped(handle)
         events.emit("status", state="cancelled")
+
+    def _cancel_until_stopped(self, handle: Any) -> None:
+        """Cancel, then keep re-cancelling until H reports the session terminal.
+
+        QA (#19, session d7ce4b83): a cancel sent while H is still booting the browser returns OK but
+        is ignored, so the agent ran on to step 13 and the next POST /api/run got 409 for >35 s.
+        A second cancel worked, so re-send until the session is really over.
+        """
+        try:
+            handle.cancel()
+        except Exception:
+            pass
+
+        def watch() -> None:
+            end = time.time() + CANCEL_GIVE_UP_S
+            while time.time() < end and not self._over.wait(CANCEL_RECHECK_S):
+                try:
+                    raw = handle.status().status
+                    status = str(getattr(raw, "value", raw))
+                    if status in _TERMINAL:
+                        return
+                except Exception:
+                    pass  # status unknown: cancelling again is harmless
+                try:
+                    handle.cancel()
+                except Exception:
+                    pass
+
+        threading.Thread(target=watch, daemon=True, name="filler-cancel-watch").start()
 
     # ---- worker thread
     def _run(self, job_url: str) -> None:
@@ -437,7 +483,6 @@ class FillerRun:
         mapper = EventMapper(facts)
         client = None
         try:
-            events.STATE["cancelled"] = False
             client = self._client_factory()
             handle = client.start_session(
                 agent=build_agent(job_url),
@@ -449,6 +494,12 @@ class FillerRun:
                 queue=False,
             )
             self.handle = handle
+            if self._cancelled:  # Esc while the session was being created: stop it, narrate nothing
+                self._cancel_until_stopped(handle)
+                self._wait(handle)
+                self._over.set()
+                self._stop.set()
+                return
             events.emit("status", state="running", session_id=handle.id)
             events.emit("live_view", url=self._live_view_url(client, handle))
             # H takes ~25-30 s to boot the browser; tell the user something is happening.
@@ -456,6 +507,7 @@ class FillerRun:
             tail = threading.Thread(target=self._tail, args=(client, handle.id, mapper), daemon=True, name="filler-tail")
             tail.start()
             result = self._wait(handle)
+            self._over.set()
             self._stop.set()
             tail.join(timeout=30)
             if str(result.status) == "idle":
@@ -464,6 +516,7 @@ class FillerRun:
                 events.emit("field", **rec)
             self._finish(str(result.status), result.error, job_url)
         except Exception as exc:  # surface every failure on the stream
+            self._over.set()
             self._stop.set()
             if self._cancelled:
                 return

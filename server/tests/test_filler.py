@@ -345,3 +345,90 @@ def test_screen_store_fetches_once_by_bucket_and_key():
     assert store.get(n + 1) is None
     store.reset()
     assert store.get(n) is None
+
+
+# ------------------------------------------------------------ early cancel (#19, session d7ce4b83)
+
+
+class BootingHandle(FakeHandle):
+    """H ignores a cancel sent while it is still booting the browser; the next one works."""
+
+    def __init__(self, ignore=1):
+        super().__init__()
+        self.ignore = ignore
+
+    def status(self):
+        return SimpleNamespace(status="interrupted" if self.done.is_set() else "running")
+
+    def cancel(self):
+        self.calls.append("cancel")
+        if self.calls.count("cancel") > self.ignore:
+            self.done.set()
+
+
+def test_ignored_early_cancel_is_resent_until_the_session_stops(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://tunnel.test/")
+    monkeypatch.setattr(filler, "CANCEL_RECHECK_S", 0.02)
+    handle = BootingHandle()
+    r = filler.FillerRun(client_factory=lambda: FakeClient(handle))
+    q = events.subscribe(replay=False)
+    try:
+        r.start()
+        drain(q, until_type="narration")  # Esc right after the opening narration
+        r.cancel()
+        r._thread.join(3)
+        assert handle.calls.count("cancel") >= 2 and handle.done.is_set()
+        assert not r.active  # so the next POST /api/run is not a 409
+        assert events.STATE["state"] == "cancelled"
+        r2 = BootingHandle(ignore=0)
+        r._client_factory = lambda: FakeClient(r2)
+        r.start()  # no RunActive
+        drain(q, until_type="live_view")
+        r.cancel()
+        r._thread.join(3)
+    finally:
+        handle.done.set()
+        events.unsubscribe(q)
+
+
+def test_cancel_while_starting_stops_the_session_once_it_exists(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://tunnel.test/")
+    handle, release = FakeHandle(), threading.Event()
+
+    class SlowClient(FakeClient):
+        def start_session(self, **params):
+            release.wait(3)
+            return super().start_session(**params)
+    r = filler.FillerRun(client_factory=lambda: SlowClient(handle))
+    q = events.subscribe(replay=False)
+    try:
+        r.start()
+        r.cancel()  # Esc during "starting": used to raise NoRun and leave the run going
+        assert events.STATE["state"] == "cancelled" and events.STATE["cancelled"] is True
+        release.set()
+        r._thread.join(3)
+        assert not r.active and "cancel" in handle.calls
+        got = drain(q, timeout=0.3)
+        assert not [e for e in got if e["type"] in ("live_view", "narration")]
+        assert not [e for e in got if e["type"] == "status" and e["state"] == "running"]
+        assert events.STATE["state"] == "cancelled"
+    finally:
+        release.set()
+        handle.done.set()
+        events.unsubscribe(q)
+
+
+def test_cancel_without_a_run_still_raises():
+    with pytest.raises(filler.NoRun):
+        filler.FillerRun(client_factory=lambda: None).cancel()
+
+
+def test_esc_during_verifying_cancels_after_the_filler_exited():
+    # Young (#19, 87b8479): POST /api/cancel returned 409 here, so the verifier's H session kept running.
+    events.STATE["state"] = "verifying"
+    try:
+        filler.FillerRun(client_factory=lambda: None).cancel()
+        assert events.STATE["state"] == "cancelled" and events.STATE["cancelled"] is True
+    finally:
+        events.STATE["state"] = "idle"
+        events.STATE["cancelled"] = False
