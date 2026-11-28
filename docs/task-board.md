@@ -2,13 +2,15 @@
 
 States: BACKLOG -> READY -> IN_PROGRESS -> REVIEW -> CI -> MERGED -> VERIFIED (plus BLOCKED, CHANGES_REQUESTED). Only the lead resolves cross-agent blockers or reassigns ownership.
 
+**Roles today:** @PhillysTheBest (with his agents) owns P2 and P3. TYK3's Grok bot orchestrates the builders for P1 and P4 and may add builders (it edits only this table to do so; see `docs/grok-orchestrator-brief.md`). TYK3's Claude Code is the QA/merge seat: it owns P5, runs the checks and merges every PR. Builders post `READY FOR MERGE PR #N` on the board and do not merge their own PRs today.
+
 Contracts are fixed first: `contracts/api.md` (v1 + `/api/submission`, b024fed), `contracts/tools.json`, `contracts/form-fields.json`, `contracts/facts.json`, `contracts/schemas/*`. Only the lead changes them.
 
 | ID | Feature | Owner | State | Depends on | Owned paths | Issues |
 |---|---|---|---|---|---|---|
 | P1 | Filler run and live narration (server core) | BUILDER-1 (Claude) | IN_PROGRESS (PR #6 hello run) | contracts | `server/main.py`, `server/hai_client.py`, `server/hello.py`, `server/filler.py`, `server/events.py`, `server/skills/**`, `server/requirements.txt` | #10, #12, #15 (keys part) |
-| P2 | Human gate: ask_user, approval, fingerprint, tamper, submission | BUILDER-3 (new agent) | READY | P1 `events.py` interface (below) | `server/gate.py`, `server/fingerprint.py`, `server/tests/test_gate.py` | #15 (tools part), #16 |
-| P3 | Read-only verifier and receipt | BUILDER-4 (new agent) | READY | P2 `/api/submission` | `server/verifier.py`, `server/tests/test_verifier.py`, `web/receipt.mjs`, `web/receipt.css` | #17, #18 |
+| P2 | Human gate: ask_user, approval, fingerprint, tamper, submission | @PhillysTheBest | READY | P1 `events.py` interface (below) | `server/gate.py`, `server/fingerprint.py`, `server/tests/test_gate.py` | #15 (tools part), #16 |
+| P3 | Read-only verifier and receipt | @PhillysTheBest | READY | P2 `/api/submission` | `server/verifier.py`, `server/tests/test_verifier.py`, `web/receipt.mjs`, `web/receipt.css` | #17, #18 |
 | P4 | Screen and test form UX | BUILDER-2 (Codex) | IN_PROGRESS (T3/T5/T6 merged in #24) | contracts; mock server until P1 lands | `web/**` except receipt files, `testform/**`, `data/**` | #14, #16 (UI part) |
 | P5 | Tunnel, integration QA, demo, submission | MAIN (lead) | READY | P1-P4 | `scripts/**`, `tests/integration/**`, `video/**`, `docs/submission.md` | #19, #20, #21 |
 
@@ -63,7 +65,7 @@ def start_verifier(job_url: str) -> None       # called by P1 after approval_res
 **Stop.** Stop if the same H call fails 3 times, or if steering pause does not exist in the SDK. Ask the lead before changing an event shape.
 
 ## P2: Human gate (ask_user, approval, fingerprint, tamper, submission)
-- Owner: BUILDER-3 (new agent). Branch `16-human-gate`. Priority P0. Do not edit: `server/main.py`, `server/filler.py`, `contracts/`.
+- Owner: @PhillysTheBest. Branch `16-human-gate`. Priority P0. Do not edit: `server/main.py`, `server/filler.py`, `contracts/`.
 
 **Goal.** Two local tools block the agent until the human answers. The approval is bound to a page fingerprint. The test form's Submit is gated, and the submitted snapshot is stored for the verifier.
 
@@ -81,7 +83,7 @@ def start_verifier(job_url: str) -> None       # called by P1 after approval_res
 **Stop.** If a local tool cannot block (session times out), post on the board. The fallback is steering (`send_message` after the answer), decided by the lead.
 
 ## P3: Read-only verifier and receipt
-- Owner: BUILDER-4 (new agent). Branch `17-verifier-receipt`. Priority P0. Do not edit: other server files, `web/` except the two receipt files.
+- Owner: @PhillysTheBest. Branch `17-verifier-receipt`. Priority P0. Do not edit: other server files, `web/` except the two receipt files.
 
 **Goal.** After approval, a second H session opens `$PUBLIC_BASE_URL/form/confirmation.html` (which renders from `GET /api/submission`). It reads every field in text mode and returns structured output. The server joins that with the field records into `contracts/schemas/receipt.schema.json` and emits a `receipt` event. The web shows a receipt table.
 
