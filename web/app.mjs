@@ -1,4 +1,4 @@
-import { createNarrator } from "./narration.mjs"
+import { createElevenLabsVoice, createNarrator } from "./narration.mjs"
 import { showReceipt } from "./receipt.mjs"
 
 const byId = id => document.getElementById(id)
@@ -17,13 +17,13 @@ const mute = byId("mute")
 
 const narrator = createNarrator({
   speech: window.speechSynthesis,
+  voice: createElevenLabsVoice(),
   makeUtterance: line => {
     const utterance = new SpeechSynthesisUtterance(line)
     utterance.lang = "en-GB"
     return utterance
   }
 })
-mute.disabled = !window.speechSynthesis
 mute.addEventListener("change", () => narrator.setMuted(mute.checked))
 
 const states = {
