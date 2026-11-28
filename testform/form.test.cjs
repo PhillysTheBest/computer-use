@@ -87,7 +87,7 @@ test("demo form changes review values and confirms the values submitted", async 
   await page.getByRole("button", { name: "", exact: true }).click()
   await page.waitForURL("**/review.html")
   const title = page.locator('[data-field="job_title"]')
-  const tamper = page.getByRole("checkbox")
+  const tamper = page.locator("#tamper")
   assert.equal(await title.textContent(), "Backend Intern")
   assert.equal(await page.locator('[data-field="right_to_work"]').textContent(), "Left blank")
   await tamper.check()
@@ -106,6 +106,7 @@ test("demo form changes review values and confirms the values submitted", async 
 
   await page.getByLabel("Right to work in the UK").selectOption("yes")
   await page.getByRole("button", { name: "", exact: true }).click()
+  await page.waitForURL("**/review.html")
   await tamper.check()
   allowed = true
   await page.getByRole("button", { name: "Submit demo application" }).click()
