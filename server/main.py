@@ -99,7 +99,8 @@ def screen(n: int) -> Response:
         raise HTTPException(502, f"screenshot unavailable: {type(exc).__name__}")
     if png is None:
         raise HTTPException(404, "no such screenshot")
-    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+    # no-store: n is reused by the next run, so a cached copy would show the previous run's screen.
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/state")

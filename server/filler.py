@@ -724,7 +724,9 @@ class FillerRun:
                             continue  # gate/cancel own these states
                         if etype == "screen":
                             n = SCREENS.add(client, session_id, fields.pop("source"))
-                            fields["url"] = f"/api/screen/{n}"
+                            # n restarts at 0 every run, so the session id keeps each run's URLs distinct
+                            # for the browser (otherwise run 2 shows run 1's cached screenshots).
+                            fields["url"] = f"/api/screen/{n}?run={session_id}"
                         events.emit(etype, **fields)
                 from_index += len(batch)
                 if not batch and self._stop.is_set():

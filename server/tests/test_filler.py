@@ -590,3 +590,22 @@ def test_cognee_timeout_falls_back_to_all_local_facts(monkeypatch):
     assert all(f"- {f['id']}:" in task for f in FACTS["facts"])
     mem = [e for e in got if e["type"] == "memory"]
     assert mem and all(e["status"] == "timeout" and e["source"] == "local" for e in mem)
+
+
+def test_screen_urls_differ_between_runs(monkeypatch):
+    # QA 28 Nov: n restarts at 0 each run and the browser cached /api/screen/<n>, so run 2 showed run 1
+    shot = {"type": "AgentEvent", "data": {"kind": "observation_event", "image": {
+        "source": "https://agp.eu.hcompany.ai/api/v1/trajectories/s/resources/bucket/s/shot.png"}, "metadata": {"url": "https://x/form"}}}
+    seen = []
+    monkeypatch.setattr(events, "emit", lambda type, **f: seen.append((type, f)))
+    urls = []
+    for sid in ("run-one", "run-two"):
+        filler.SCREENS.reset()
+        r = filler.FillerRun(client_factory=lambda: None)
+        batches = [SimpleNamespace(new_events=[SimpleNamespace(model_dump=lambda mode="json": shot)])]
+        client = SimpleNamespace(sessions=SimpleNamespace(get_session_changes=lambda *a, **k: batches.pop() if batches else None))
+        r._stop.set()
+        r._tail(client, sid, filler.EventMapper(FACTS))
+        urls.append([f["url"] for t, f in seen if t == "screen"][-1])
+    assert urls[0] != urls[1]
+    assert all(u.startswith("/api/screen/0?run=") for u in urls)
