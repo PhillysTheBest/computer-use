@@ -1,0 +1,380 @@
+# Portions adapted from hcompai/computer-use-agents-demos
+# (examples/counterfeit_detection/local_tools.py, build_record_tool), MIT License,
+# Copyright (c) 2026 H Company. Permission is hereby granted, free of charge, to any person
+# obtaining a copy of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights to use, copy,
+# modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, subject to
+# the above copyright notice and this permission notice being included in all copies or
+# substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+"""Human gate: ask_user, request_approval, page-state fingerprint, tamper switch, submission.
+
+The two tools run in OUR process, not in the agent's cloud browser: the SDK polling loop calls them
+when the agent invokes them and posts the return value back into the session. So a tool can emit an
+event to the web UI and then block on a threading.Event until the human answers over HTTP.
+
+The SDK does not re-dispatch tool calls that already have a result (see
+counterfeit_detection/main.py `_run_watched`), but it runs tools at least once, so both tools are
+idempotent: an identical call that is still pending joins the same wait and reuses its call id, and
+an identical ask_user that was already answered returns the same answer.
+
+Contract: contracts/api.md and contracts/tools.json.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import secrets
+import string
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+try:  # P1 owns server/events.py; fall back to a local stub until it lands on main.
+    from server.events import STATE, emit  # type: ignore
+except ImportError:  # pragma: no cover - exercised only before events.py exists
+    try:
+        from events import STATE, emit  # type: ignore
+    except ImportError:
+        STATE: dict = {}
+
+        def emit(type: str, **fields: Any) -> None:  # noqa: A002 - name fixed by the contract
+            logging.getLogger(__name__).info("event %s %s", type, fields)
+
+try:
+    from server.fingerprint import fingerprint, url_path
+except ImportError:  # running with server/ itself on sys.path
+    from fingerprint import fingerprint, url_path  # type: ignore
+
+logger = logging.getLogger(__name__)
+
+ASK_TIMEOUT_S = 120.0
+APPROVAL_TIMEOUT_S = 300.0
+REVIEW_PATH_SUFFIX = "review.html"
+
+
+@dataclass
+class _Pending:
+    call_id: str
+    key: str
+    done: threading.Event = field(default_factory=threading.Event)  # the human acted (or timeout)
+    final: threading.Event = field(default_factory=threading.Event)  # the tool result is settled
+    result: Any = None
+
+
+@dataclass
+class _Gate:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    counter: int = 0
+    calls: dict = field(default_factory=dict)  # call_id -> _Pending
+    by_key: dict = field(default_factory=dict)  # idempotency key -> call_id
+    answers: dict = field(default_factory=dict)  # idempotency key -> answered ask_user result
+    page_state: Optional[dict] = None  # latest {"url", "fields", "fingerprint"}
+    review_state: Optional[dict] = None  # latest page-state on the review page
+    grant: Optional[dict] = None  # {"fingerprint", "used"}: single-use approval
+    tamper_on: bool = False
+    submission: Optional[dict] = None
+
+    def next_id(self, prefix: str) -> str:
+        self.counter += 1
+        return f"{prefix}-{self.counter}"
+
+
+GATE = _Gate()
+
+
+def reset() -> None:
+    """Clear all gate state (new run, and between tests)."""
+    global GATE
+    GATE = _Gate()
+
+
+def _set_state(state: str) -> None:
+    STATE["state"] = state
+    emit("status", state=state, session_id=STATE.get("session_id"))
+
+
+def _key(tool: str, args: dict) -> str:
+    raw = json.dumps({"tool": tool, "args": args}, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _open_call(prefix: str, key: str) -> tuple[_Pending, bool]:
+    """Return (pending, is_new). An identical call still pending is joined, not duplicated."""
+    with GATE.lock:
+        existing = GATE.calls.get(GATE.by_key.get(key, ""))
+        if existing is not None and not existing.done.is_set():
+            return existing, False
+        pending = _Pending(call_id=GATE.next_id(prefix), key=key)
+        GATE.calls[pending.call_id] = pending
+        GATE.by_key[key] = pending.call_id
+        return pending, True
+
+
+def _approval_valid() -> tuple[bool, str]:
+    grant, state = GATE.grant, GATE.page_state
+    if grant is None:
+        return False, "not approved"
+    if grant["used"]:
+        return False, "approval already used"
+    if state is None or state["fingerprint"] != grant["fingerprint"]:
+        return False, "page changed after approval"
+    return True, "approved"
+
+
+# ---------------------------------------------------------------- tools
+
+
+def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> dict:
+    key = _key("ask_user", {"field": field, "question": question})
+    with GATE.lock:
+        if key in GATE.answers:
+            return GATE.answers[key]
+    pending, is_new = _open_call("ask", key)
+    if is_new:
+        emit("question", call_id=pending.call_id, field=field, question=question)
+        _set_state("asking")
+    if not pending.done.wait(timeout):
+        with GATE.lock:
+            if not pending.done.is_set():
+                pending.result = {"answer": ""}
+                pending.done.set()
+                logger.info("ask_user %s timed out; leaving %s blank", pending.call_id, field)
+    if is_new:
+        with GATE.lock:
+            GATE.answers[key] = pending.result
+        _set_state("running")
+    return pending.result
+
+
+def request_approval_impl(summary: str, fields: list, timeout: float = APPROVAL_TIMEOUT_S) -> dict:
+    key = _key("request_approval", {"summary": summary, "fields": fields})
+    pending, is_new = _open_call("approve", key)
+    if not is_new:
+        pending.final.wait(timeout)
+        return pending.result if pending.final.is_set() else {"approved": False, "reason": "timed out"}
+
+    with GATE.lock:
+        snapshot = GATE.review_state or GATE.page_state
+        asked_fp = snapshot["fingerprint"] if snapshot else ""
+        GATE.grant = None  # a new request supersedes any earlier approval
+    emit("approval", call_id=pending.call_id, summary=summary, fields=fields, fingerprint=asked_fp)
+    _set_state("approving")
+
+    decided = pending.done.wait(timeout)
+    with GATE.lock:
+        decision = pending.result if decided else None
+        current = GATE.page_state["fingerprint"] if GATE.page_state else ""
+        if decision is None:
+            result = {"approved": False, "reason": "timed out waiting for the user"}
+        elif not decision.get("approved"):
+            result = {"approved": False, "reason": "rejected by the user"}
+        elif not asked_fp:
+            result = {"approved": False, "reason": "no review page seen; open the review page and call again"}
+        elif current != asked_fp:
+            result = {"approved": False, "reason": "page changed"}
+        else:
+            GATE.grant = {"fingerprint": asked_fp, "used": False}
+            result = {"approved": True, "reason": "approved by the user"}
+        pending.result = result
+        pending.done.set()
+        pending.final.set()
+    emit("approval_result", approved=result["approved"], reason=result["reason"])
+    _set_state("submitting" if result["approved"] else "running")
+    return result
+
+
+def build_gate_tools() -> list:
+    """Return [ask_user, request_approval] as hai_agents tools for run_session(tools=...)."""
+    from hai_agents import tool
+
+    @tool(name="ask_user")
+    def ask_user(field: str, question: str) -> dict:
+        """Ask the user for a form field the CV cannot answer. Call this instead of guessing.
+
+        `field` is the form field name, e.g. right_to_work; `question` is one short plain question.
+        Type exactly the answer returned in {"answer": ...}; an empty answer means leave the field blank.
+        """
+        return ask_user_impl(field, question)
+
+    @tool(name="request_approval")
+    def request_approval(summary: str, fields: list[dict]) -> dict:
+        """Call on the review page before clicking submit, with what you see on the page.
+
+        `summary` e.g. '8 fields: 6 from CV, 1 from you, 1 blank'; `fields` is one record per form field:
+        {"field", "value", "source" (fact id, "user" or "blank"), "status" ("filled"|"asked"|"blank")}.
+        Returns {"approved": bool, "reason": str}. Click submit only if approved is true. If approved is
+        false, re-read the review page and call again.
+        """
+        return request_approval_impl(summary, fields)
+
+    return [ask_user, request_approval]
+
+
+# ---------------------------------------------------------------- HTTP API
+
+router = APIRouter()
+
+
+class AnswerBody(BaseModel):
+    call_id: str
+    answer: str = ""
+
+
+class ApproveBody(BaseModel):
+    call_id: str
+    approved: bool
+
+
+class TamperBody(BaseModel):
+    on: bool
+
+
+class PageStateBody(BaseModel):
+    url: str
+    fields: dict[str, Any] = {}
+
+
+def _resolve(call_id: str, prefix: str, result: dict) -> dict:
+    with GATE.lock:
+        pending = GATE.calls.get(call_id)
+        if pending is None or not call_id.startswith(prefix):
+            raise HTTPException(404, f"unknown call_id {call_id}")
+        if pending.done.is_set() or pending.result is not None:
+            return {"ok": True, "duplicate": True}
+        pending.result = result
+        if prefix == "ask-":
+            pending.done.set()
+    if prefix == "approve-":
+        pending.done.set()  # request_approval_impl re-checks the fingerprint and sets the final result
+    return {"ok": True}
+
+
+@router.post("/api/answer")
+def post_answer(body: AnswerBody) -> dict:
+    return _resolve(body.call_id, "ask-", {"answer": body.answer})
+
+
+@router.post("/api/approve")
+def post_approve(body: ApproveBody) -> dict:
+    return _resolve(body.call_id, "approve-", {"approved": body.approved})
+
+
+@router.post("/api/tamper")
+def post_tamper(body: TamperBody) -> dict:
+    GATE.tamper_on = body.on
+    return {"on": GATE.tamper_on}
+
+
+@router.get("/api/tamper")
+def get_tamper() -> dict:
+    return {"on": GATE.tamper_on}
+
+
+@router.post("/api/page-state")
+def post_page_state(body: PageStateBody) -> dict:
+    fields = {k: "" if v is None else str(v) for k, v in body.fields.items()}
+    path = url_path(body.url)
+    state = {"url": path, "fields": fields, "fingerprint": fingerprint(path, fields)}
+    with GATE.lock:
+        GATE.page_state = state
+        if path.endswith(REVIEW_PATH_SUFFIX):
+            GATE.review_state = state
+        if GATE.grant is not None and GATE.grant["fingerprint"] != state["fingerprint"]:
+            GATE.grant = None  # any change after approval voids it
+    return {"fingerprint": state["fingerprint"]}
+
+
+@router.get("/api/submit-allowed")
+def get_submit_allowed() -> dict:
+    with GATE.lock:
+        allowed, reason = _approval_valid()
+    return {"allowed": allowed, "reason": reason}
+
+
+def _new_reference() -> str:
+    alphabet = string.ascii_uppercase + string.digits
+    return "VA-" + "".join(secrets.choice(alphabet) for _ in range(6))
+
+
+@router.post("/api/submission")
+def post_submission(body: PageStateBody):
+    with GATE.lock:
+        allowed, reason = _approval_valid()
+        if not allowed:
+            return JSONResponse({"allowed": False, "reason": reason}, status_code=403)
+        GATE.grant["used"] = True  # single-use
+        GATE.submission = {
+            "reference": _new_reference(),
+            "submitted_at": datetime.now(timezone.utc).isoformat(),
+            "url": url_path(body.url),
+            "fields": {k: "" if v is None else str(v) for k, v in body.fields.items()},
+        }
+        sub = GATE.submission
+    return {"reference": sub["reference"], "submitted_at": sub["submitted_at"]}
+
+
+@router.get("/api/submission")
+def get_submission():
+    with GATE.lock:
+        sub = GATE.submission
+    if sub is None:
+        return JSONResponse({"detail": "No submission yet"}, status_code=404)
+    return sub
+
+
+# ---------------------------------------------------------------- live check
+
+
+def _live_ask() -> int:
+    """Live acceptance: one short H session that must call ask_user once and wait for the terminal.
+
+    Usage: python -m server.gate --live-ask   (needs HAI_API_KEY in .env; uses 1 session, <= 5 steps)
+    """
+    import time
+
+    from server.hai_client import make_client
+
+    def terminal_ui() -> None:  # stands in for web/: answers the first question from stdin
+        while True:
+            pending = [p for p in list(GATE.calls.values()) if p.call_id.startswith("ask-") and not p.done.is_set()]
+            if pending:
+                answer = input(f"[{pending[0].call_id}] your answer: ")
+                _resolve(pending[0].call_id, "ask-", {"answer": answer})
+                return
+            time.sleep(0.2)
+
+    def show(type: str, **f: Any) -> None:  # noqa: A002
+        print(f"EVENT {type} {f}", flush=True)
+
+    globals()["emit"] = show
+    threading.Thread(target=terminal_ui, daemon=True).start()
+    client = make_client()
+    handle = client.start_session(
+        agent="h/web-surfer-flash",
+        messages=(
+            "Do not browse. Call the ask_user tool exactly once with field='right_to_work' and "
+            "question='Do you have the right to work in the UK?'. Then reply with the answer you got."
+        ),
+        tools=build_gate_tools(),
+        max_steps=5,
+    )
+    print(f"session: {handle.id}", flush=True)
+    t0 = time.time()
+    result = handle.wait_for_completion(timeout_seconds=300)
+    print(f"status={result.status} answer={result.answer!r} error={result.error} after {time.time() - t0:.0f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    if "--live-ask" in sys.argv:
+        raise SystemExit(_live_ask())
+    print("usage: python -m server.gate --live-ask")
