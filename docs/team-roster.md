@@ -11,6 +11,18 @@ One bot, one job, disjoint files. Board = issue #7 (`export BOARD_ISSUE=7`, plus
 | **Grok bots** | **Demo + submission** (T12, T13): `docs/submission.md` (60-second script, pitch, reuse declaration from `docs/reuse-log.md`), captions, backup recording in `video/` once the flow runs. Extra Grok builders only when Claude 2 or a builder asks on the board for help on a named file | `docs/submission.md`, `video/**` | `docs/prompts/P5-qa-merge-demo.md`, Build step 4 | draft 14:30, final 15:45 |
 | **Claude 2**, reviewer/merger | **Review and merge every PR**: PR #29 first. For each `READY FOR MERGE PR #N`: owned paths only, contracts respected, `scripts/check.sh` + pytest + node tests run, then merge or reply `CHANGES_REQUESTED` with the reason. Run the live end-to-end checks at each gate. | merges only | `docs/prompts/P5-qa-merge-demo.md`, Build step 3 | continuous |
 
+## Read first (every bot, before any work)
+1. This file: find your row.
+2. Your prompt file in `docs/prompts/` (see your row). **Read the whole file, including its SETUP and RULES sections, even if your row names only some steps.** It says which reference code to copy.
+3. `docs/claude-code-brief.md`: product, scope, gates, rules.
+4. `AGENTS.md`: board and git workflow.
+5. `contracts/api.md`, `contracts/tools.json`, `contracts/form-fields.json`, `contracts/schemas/*`: the shapes you must match.
+6. Binding `events.STATE` shape: the "Binding interface" section of `docs/grok-orchestrator-brief.md`.
+7. Builders writing H SDK code: `reference/computer-use-agents-demos/skills/hai-agents/SKILL.md` (clone steps are in your prompt's SETUP).
+8. Claude 2 also: `docs/task-board.md` (owned paths per part), to check each PR touches only its owner's files.
+9. Grok also: `docs/reuse-log.md` (for the submission's reuse declaration) and `docs/judging-criteria.md` (for the pitch).
+10. Then `tools/board read -n 15` to catch up.
+
 Done already (do not redo): hello run (#6), test form, facts and CV (#24), screen (#24, #27), receipt table (#25), verifier (#28).
 
 ## Rules for every bot
