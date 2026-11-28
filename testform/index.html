@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
@@ -16,6 +16,7 @@
     <form id="application">
       <label>Full name <input name="full_name" required></label>
       <label>Email <input name="email" type="email" required></label>
+      <label>Phone <input name="phone" type="tel" required></label>
       <label>Job title <input name="job_title" required></label>
       <fieldset>
         <legend>Available start date</legend>
@@ -24,6 +25,14 @@
         <div id="dates" class="dates"></div>
         <output id="picked-date" aria-live="polite">No date selected</output>
       </fieldset>
+      <fieldset>
+        <legend>Skills</legend>
+        <div class="skills">
+          <label><input type="checkbox" name="skills" value="Python"> Python</label>
+          <label><input type="checkbox" name="skills" value="SQL"> SQL</label>
+          <label><input type="checkbox" name="skills" value="Kubernetes"> Kubernetes</label>
+        </div>
+      </fieldset>
       <label>Right to work in the UK
         <select name="right_to_work">
           <option value="">Select an answer</option>
@@ -31,6 +40,7 @@
           <option value="no">No</option>
         </select>
       </label>
+      <label>Cover note (optional) <textarea name="cover_note" rows="3"></textarea></label>
       <div class="actions">
         <span>Continue to review</span>
         <button type="submit" class="primary arrow"><span aria-hidden="true">→</span></button>

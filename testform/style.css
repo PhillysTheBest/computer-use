@@ -41,9 +41,9 @@ h1 {
 form { display: grid; gap: 1rem; margin-top: 1.5rem; }
 label, legend { font-weight: bold; }
 
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"]), select, textarea {
   display: block;
   width: 100%;
   min-height: 2.6rem;
@@ -56,6 +56,9 @@ input:not([type="checkbox"]), select {
 
 fieldset { min-width: 0; margin: 0; border: 1px solid var(--border); }
 fieldset p { margin: 0 0 .55rem; }
+
+.skills { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+#submission-status:empty { display: none; }
 
 .dates {
   display: grid;
