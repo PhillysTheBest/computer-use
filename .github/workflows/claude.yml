@@ -1,22 +1,59 @@
-name: Claude
+name: claude
+
+# Claude works an issue or PR when:
+#   - an issue gets the `claude` label
+#   - someone writes @claude in an issue, issue comment, PR review or PR review comment
+# Claude reads CLAUDE.md -> AGENTS.md (team rules) automatically.
+#
+# Needs one repo secret: ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN,
+# and the Claude GitHub App installed on this repo (https://github.com/apps/claude).
+
 on:
+  issues:
+    types: [opened, labeled, assigned]
   issue_comment:
     types: [created]
   pull_request_review_comment:
     types: [created]
-  issues:
-    types: [opened]
+  pull_request_review:
+    types: [submitted]
+
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   claude:
-    if: contains(github.event.comment.body, '@claude') || contains(github.event.issue.body, '@claude')
+    if: |
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'claude') ||
+      (github.event_name == 'issues' && github.event.action != 'labeled' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude'))
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
       pull-requests: write
       issues: write
       id-token: write
+      actions: read
+    env:
+      # The board hooks in .claude/settings.json must not block a CI run on `tools/board wait`.
+      BOARD_WAIT: "off"
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: anthropics/claude-code-action@v1
         with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          label_trigger: "claude"
+          trigger_phrase: "@claude"
+          claude_args: |
+            --max-turns 60
+            --allowedTools "Edit,Write,Read,Glob,Grep,Bash(scripts/check.sh),Bash(tools/board:*),Bash(git:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(npm:*),Bash(npx:*),Bash(python:*),Bash(python3:*),Bash(pip:*),Bash(pytest:*)"
+            --append-system-prompt "You are running in GitHub Actions for this team. Follow AGENTS.md exactly (it is loaded via CLAUDE.md). In particular: stay inside the owned paths for the issue's area and do not edit another owner's files without a handoff; work on a branch, never push to main; make small commits staging only your own files (no git add -A); run scripts/check.sh and report the real result; open a PR with gh pr create whose body follows .github/pull_request_template.md and starts with 'Closes #<issue number>'; then post a short completion report on the board with tools/board post, starting with \"[<requester login>'s Claude Action]\". Never commit secrets or .env. If the task is unclear or needs another owner's files, comment on the issue asking instead of guessing."
