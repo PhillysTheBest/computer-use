@@ -24,5 +24,16 @@ TYK3 states JobAgent and Donna may be taken and adapted as open projects. Not in
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/main.py` `_run_watched()` (TransportError retry), `tooled()` (inline Agent with tools) | `server/filler.py` (P1) | TYK3's Claude Code |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/qa/shared.py` `_parse_skill_file()` | `server/filler.py` `load_skill()` (P1) | TYK3's Claude Code |
 | 2026-11-28 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/local_tools.py` `build_record_tool()` (`@tool` local-tool pattern, docstring-as-instructions) | `server/gate.py` `build_gate_tools()` (PR for #16) | Philbert's Claude Code |
+| 2026-11-28 | hcompai/computer-use-agents-demos `examples/extract_anything/functions/job_listings.py` + `examples/qa/shared.py` `build_reviewer_agent()` (pattern) | `server/jobreader.py` (#46) | TYK3's Claude 2 |
+| 2026-11-28 | JobAgent `backend/src/services/coverLetter.service.ts`, `resumeParser.service.ts` (idea and prompt shape only, rewritten in Python; allowed by TYK3, see lead decision above) | `server/tailor.py`, `server/llm.py` (#47) | TYK3's Claude 2 |
+
+## Ideas used, no code copied (P2 gate, P3 verifier and receipt)
+| From | Idea | Where in our code | Who |
+|---|---|---|---|
+| SuuS (IceHacks winner, `docs/winners-features.md`) | an approval is tied to the exact screen and voided by any change | `server/fingerprint.py`, `server/gate.py` (single-use grant, `/api/submit-allowed`, 403 on `/api/submission`) | Philbert's Claude Code |
+| SuuS | ask when unsure and reuse the answer as "told by you" | `server/gate.py` `ask_user` answer cache; receipt `source_text` "told by you" | Philbert's Claude Code |
+| Nori (no public repo) | provenance per answer and "not claimed" items | `server/verifier.py` `_source_text()` (PR #43) | Philbert's Claude Code |
+| Donna (no licence) | the gate visibly holds: a submit without approval is refused | `server/gate.py` submit checks (the visible part is P4's `web/`) | Philbert's Claude Code |
+| hcompai/computer-use-agents-demos `examples/counterfeit_detection/main.py` (MIT) | note only: already-answered tool calls are not re-dispatched, so tools are written to be idempotent | `server/gate.py` module docstring | Philbert's Claude Code |
 
 Declare everything ported here in the submission text as well.
