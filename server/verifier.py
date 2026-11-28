@@ -35,8 +35,6 @@ _latest = None
 _contract = Path(__file__).resolve().parents[1] / "contracts/form-fields.json"
 _labels = {f["label"]: f["name"] for f in json.loads(_contract.read_text())["fields"]}
 _labels["Skills"] = "skills"
-_facts = Path(__file__).resolve().parents[1] / "contracts/facts.json"
-_fact_sources = {f["id"]: f.get("source", "") for f in json.loads(_facts.read_text(encoding="utf-8-sig"))["facts"]}
 RETRIES = 1  # one more verifier session after a transient failure (about 30-90 s extra)
 
 
@@ -122,13 +120,6 @@ def _norm(field, value):
     return text
 
 
-def _source_text(source):
-    """Where a value came from, in words: the CV line of its fact, or the user."""
-    if source == "user":
-        return "told by you"
-    return _fact_sources.get(source, "")
-
-
 def _transient(exc):
     """Worth one more session: network blips, rate limits, server errors, or no valid answer.
 
@@ -167,8 +158,6 @@ def build_receipt(job_url, records, observed, session, replay, filler_session, f
         expected = "Left blank" if value == "" else value
         checked = len(values) == 1 and _norm(key, values[0]) == _norm(key, expected)
         row = dict(field=field, value=value, source=source, checked=checked)
-        if _source_text(source):
-            row["source_text"] = _source_text(source)
         if not checked:
             row["seen_value"] = values[0] if len(values) == 1 else None
         fields.append(row)

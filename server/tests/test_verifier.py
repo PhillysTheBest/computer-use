@@ -199,19 +199,6 @@ def test_start_verifier_stops_when_run_leaves_verifying(monkeypatch):
     assert verifier._latest is None
 
 
-def test_rows_say_where_each_value_came_from():
-    observed = verifier.VerifierResult(reference="VA-DEMO07", fields=[{"field": "Full name", "value": "Alex Rivera"}])
-    records = [dict(field="full_name", value="Alex Rivera", source="f1"),
-               dict(field="right_to_work", value="Yes", source="user"),
-               dict(field="cover_note", value="", source="blank")]
-    rows = verifier.build_receipt("demo", records, observed, "v", "r", "f", "fr")["fields"]
-    validate(dict(job_url="d", submitted=False, counts={"from_cv": 1, "from_user": 1, "blank": 1}, fields=rows,
-                  verifier_session="v", replay_url="r", checked_at="2026-11-28T14:00:00+00:00"), SCHEMA)
-    assert rows[0]["source_text"] == "cv:line 1"  # from contracts/facts.json
-    assert rows[1]["source_text"] == "told by you"
-    assert "source_text" not in rows[2]
-
-
 def test_one_retry_after_a_transient_verifier_failure(monkeypatch):
     observed = verifier.VerifierResult(reference="VA-DEMO08", fields=[{"field": "Full name", "value": "Demo"}])
     calls = []
