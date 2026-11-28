@@ -324,3 +324,16 @@ def test_approval_panel_shows_page_values_not_the_agents_account(client, events)
     client.post("/api/approve", json={"call_id": call["call_id"], "approved": True})
     t.join(2)
     assert out["r"]["approved"] is True
+
+
+def test_cancel_after_approval_blocks_submission_for_good(client, events):
+    """Enter then Esc: a late H step must not reach the confirmation page."""
+    approve(client, events)
+    assert client.get("/api/submit-allowed").json()["allowed"] is True
+    gate.STATE["cancelled"] = True
+    assert client.get("/api/submit-allowed").json() == {"allowed": False, "reason": "run cancelled"}
+    r = client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS})
+    assert r.status_code == 403 and r.json()["reason"] == "run cancelled"
+    assert client.get("/api/submission").status_code == 404
+    gate.STATE["cancelled"] = False  # the flag clearing alone must not revive the old grant
+    assert client.get("/api/submit-allowed").json() == {"allowed": False, "reason": "not approved"}

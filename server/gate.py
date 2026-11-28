@@ -81,6 +81,7 @@ logger = logging.getLogger(__name__)
 
 ASK_TIMEOUT_S = 120.0
 APPROVAL_TIMEOUT_S = 300.0
+ACCOUNT_TIMEOUT_S = 600.0  # a human creating an account or signing in on a real site needs minutes, not 2
 REVIEW_PATH_SUFFIX = "review.html"
 
 
@@ -174,6 +175,12 @@ def _open_call(prefix: str, key: str) -> tuple[_Pending, bool]:
 
 
 def _approval_valid() -> tuple[bool, str]:
+    """Callers hold GATE.lock, so this check and the submission that follows are one atomic step."""
+    if STATE.get("cancelled"):
+        # Esc after Enter: H can still run a step or two after cancel, so the grant must die here,
+        # not when the provider confirms. It never comes back; a new run starts with a fresh gate.
+        GATE.grant = None
+        return False, "run cancelled"
     grant, state = GATE.grant, GATE.page_state
     if grant is None:
         return False, "not approved"
@@ -205,6 +212,8 @@ def _page_true_fields(fields: list, snapshot: Optional[dict]) -> list:
 
 
 def ask_user_impl(field: str, question: str, timeout: float = ASK_TIMEOUT_S) -> dict:
+    if field.strip().lower() == "account":
+        timeout = max(timeout, ACCOUNT_TIMEOUT_S)
     key = _key("ask_user", {"field": field, "question": question})
     with GATE.lock:
         if key in GATE.answers:

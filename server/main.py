@@ -31,11 +31,17 @@ mimetypes.add_type("text/css", ".css")
 app = FastAPI(title="Verified Apply")
 
 # gate.py (P2) and verifier.py (P3) are owned by PhillysTheBest; mount them when present.
-for _name in ("gate", "verifier", "tts", "jobreader", "chat", "health", "scorer"):
+for _name in ("gate", "verifier", "tts", "jobreader", "chat", "health", "cvstore", "scorer"):
     try:
         app.include_router(__import__(_name).router)
     except ImportError:
         pass
+
+
+class RunBody(BaseModel):
+    """Optional job-URL run: a company apply page, plus the posting if already read (else read live)."""
+    job_url: str | None = None
+    job: dict | None = None
 
 
 class Message(BaseModel):
@@ -53,9 +59,10 @@ def _steer(action) -> dict:
 
 
 @app.post("/api/run")
-def run() -> dict:
+def run(body: RunBody | None = None) -> dict:
+    body = body or RunBody()
     try:
-        filler.RUN.start()
+        filler.RUN.start(job_url=body.job_url, job=body.job)
     except filler.RunActive as exc:
         raise HTTPException(409, str(exc))
     except ValueError as exc:

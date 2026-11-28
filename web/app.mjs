@@ -1,5 +1,6 @@
 import { createElevenLabsVoice, createNarrator } from "./narration.mjs"
 import { showReceipt } from "./receipt.mjs"
+import { createReplayFilter } from "./replay.mjs"
 
 const byId = id => document.getElementById(id)
 const start = byId("start")
@@ -27,7 +28,16 @@ const narrator = createNarrator({
     return utterance
   }
 })
-mute.addEventListener("change", () => narrator.setMuted(mute.checked))
+const repeat = byId("repeat")
+let lastLine // the newest line that was spoken live, for Repeat
+let currentReceipt // exactly what the server sent, for Download
+mute.addEventListener("change", () => {
+  narrator.setMuted(mute.checked)
+  repeat.disabled = mute.checked || !lastLine
+})
+repeat.addEventListener("click", () => {
+  if (lastLine && !mute.checked) narrator.enqueue(lastLine)
+})
 
 const states = {
   idle: "Ready to start",
@@ -48,6 +58,7 @@ let state = "idle"
 let questionId
 let approvalId
 let requestPending = false
+let cancelRequested = false // set on Cancel, until the server confirms or refuses it
 let connected = false
 let lastIntent
 let receiptVersion = 0
@@ -58,7 +69,10 @@ async function loadReceipt() {
     const response = await fetch("/api/receipt", { cache: "no-store" })
     if (!response.ok) return
     const receipt = await response.json()
-    if (version === receiptVersion) showReceipt(receipt)
+    if (version === receiptVersion) {
+      currentReceipt = receipt
+      showReceipt(receipt)
+    }
   } catch {
     // A completed run can also deliver its receipt through the stream.
   }
@@ -70,18 +84,23 @@ function setNotice(message) {
 }
 
 function updateControls() {
-  start.disabled = !connected || requestPending || !terminal.has(state)
+  const busy = !connected || requestPending
+  start.disabled = busy || !terminal.has(state)
   byId("read-job").disabled = start.disabled
   jobUrl.readOnly = requestPending
   byId("use-demo-job").disabled = requestPending
-  pause.disabled = !connected || requestPending || !pausable.has(state)
+  pause.disabled = busy || cancelRequested || !pausable.has(state)
   pause.textContent = state === "paused" ? "Resume" : "Pause"
-  cancel.disabled = !connected || requestPending || terminal.has(state)
-  tamper.disabled = !connected || requestPending || state !== "approving"
+  cancel.disabled = busy || cancelRequested || terminal.has(state)
+  tamper.disabled = busy || cancelRequested || state !== "approving"
+  // A pending cancel freezes the approval and answer controls, so nothing is approved on the way out.
   for (const button of [byId("approve"), byId("reject"), byId("answer-form").querySelector("button")]) {
-    button.disabled = !connected || requestPending
+    button.disabled = busy || cancelRequested
   }
 }
+
+// Late events after a cancel are still logged, but not spoken and not shown as live progress.
+const silenced = () => cancelRequested || state === "cancelled" || state === "failed"
 
 function closeQuestion() {
   questionId = undefined
@@ -177,8 +196,10 @@ function resetRun() {
 function setState(next) {
   if (!Object.hasOwn(states, next)) return
   state = next
-  statusNode.textContent = states[state]
+  statusNode.textContent = states[state] // replaces any "Pausing…" / "Cancelling…"
   byId("status-pill").dataset.state = state
+  if (state === "starting" || terminal.has(state)) cancelRequested = false
+  if (state === "paused") narrator.clear()
   if (terminal.has(state)) {
     closeQuestion()
     closeApproval()
@@ -187,7 +208,7 @@ function setState(next) {
   updateControls()
 }
 
-function caption(text, ts) {
+function caption(text, ts, live = true) {
   if (!text) return
   const timestamp = new Date(ts)
   const time = document.createElement("time")
@@ -201,9 +222,12 @@ function caption(text, ts) {
   log.append(row)
   byId("idle-log").hidden = true
   if (wasAtBottom) log.scrollTop = log.scrollHeight
+  if (!live) return
   screenCaption.textContent = text
   screenCaption.hidden = false
   narrator.enqueue(text)
+  lastLine = text
+  repeat.disabled = mute.checked
 }
 
 function displayFields(fields) {
@@ -237,9 +261,9 @@ function handleEvent(event) {
       break
     case "narration": {
       const line = event.text.trim()
-      if (line !== lastIntent) caption(line, event.ts)
+      if (line !== lastIntent) caption(line, event.ts, !silenced())
       lastIntent = line
-      setStep(event.step)
+      if (!silenced()) setStep(event.step)
       break
     }
     case "screen":
@@ -250,6 +274,10 @@ function handleEvent(event) {
       break
     case "question":
       if (questionId === event.call_id) break
+      if (state === "cancelled" || state === "failed") {
+        caption(event.question, event.ts, false)
+        break
+      }
       questionId = event.call_id
       byId("question").textContent = event.question
       answer.value = ""
@@ -257,10 +285,14 @@ function handleEvent(event) {
       answer.focus()
       lastIntent = undefined
       narrator.clear()
-      caption(event.question, event.ts)
+      caption(event.question, event.ts, !silenced())
       break
     case "approval":
       if (approvalId === event.call_id) break
+      if (state === "cancelled" || state === "failed") {
+        caption(event.summary, event.ts, false)
+        break
+      }
       approvalId = event.call_id
       byId("approval-summary").textContent = event.summary
       displayFields(event.fields)
@@ -268,7 +300,8 @@ function handleEvent(event) {
       byId("approval-heading").focus()
       lastIntent = undefined
       narrator.clear()
-      caption(event.summary, event.ts)
+      caption(event.summary, event.ts, !silenced())
+      updateControls()
       break
     case "approval_result":
       if (!event.approved) setNotice(event.reason || "Approval declined")
@@ -278,6 +311,7 @@ function handleEvent(event) {
       break
     case "receipt":
       receiptVersion++
+      currentReceipt = event.receipt
       showReceipt(event.receipt)
       break
     case "error":
@@ -286,6 +320,7 @@ function handleEvent(event) {
   }
 }
 
+const acceptEvent = createReplayFilter()
 const stream = new EventSource("/api/stream")
 stream.onopen = () => {
   connected = true
@@ -294,7 +329,8 @@ stream.onopen = () => {
 }
 stream.onmessage = message => {
   try {
-    handleEvent(JSON.parse(message.data))
+    const event = JSON.parse(message.data)
+    if (acceptEvent(message.data, event.ts)) handleEvent(event)
   } catch {
     setNotice("An agent update could not be read.")
   }
@@ -431,13 +467,29 @@ start.addEventListener("click", () => {
   liveView.hidden = true
   tamper.checked = false
   resetRun()
+  lastLine = undefined
+  repeat.disabled = true
+  currentReceipt = undefined
   post("run")
 })
-pause.addEventListener("click", () => {
-  if (!pause.disabled) post(state === "paused" ? "resume" : "pause")
+// Pause and Cancel show their pending state at once; the status event from the server replaces it.
+pause.addEventListener("click", async () => {
+  if (pause.disabled) return
+  const resuming = state === "paused"
+  if (!resuming) narrator.clear()
+  statusNode.textContent = resuming ? "Resuming…" : "Pausing…"
+  if (!await post(resuming ? "resume" : "pause")) statusNode.textContent = states[state]
 })
-cancel.addEventListener("click", () => {
-  if (!cancel.disabled) post("cancel")
+cancel.addEventListener("click", async () => {
+  if (cancel.disabled) return
+  cancelRequested = true
+  narrator.clear()
+  statusNode.textContent = "Cancelling…"
+  if (!await post("cancel")) {
+    cancelRequested = false
+    statusNode.textContent = states[state]
+    updateControls()
+  }
 })
 tamper.addEventListener("change", async () => {
   const next = tamper.checked
@@ -448,13 +500,35 @@ byId("answer-form").addEventListener("submit", async event => {
   const callId = questionId
   if (callId && await post("answer", { call_id: callId, answer: answer.value.trim() }) && questionId === callId) {
     closeQuestion()
+    returnFocus()
   }
+})
+
+// After a question or review closes, focus the narration heading, not the body. Not a button:
+// Space on a focused button would press it, and Space here should still pause.
+function returnFocus() {
+  if (document.activeElement === document.body || document.activeElement?.closest("[hidden]")) {
+    byId("activity-heading").focus()
+  }
+}
+
+byId("download-receipt").addEventListener("click", () => {
+  if (!currentReceipt) return
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentReceipt, null, 2)], { type: "application/json" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = "verified-apply-receipt.json"
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 })
 
 async function resolveApproval(approved) {
   const callId = approvalId
   if (callId && await post("approve", { call_id: callId, approved }) && approvalId === callId) {
     closeApproval()
+    returnFocus()
   }
 }
 
@@ -551,6 +625,34 @@ if (!Recognition) {
     }
   })
 }
+
+const cvStatus = byId("cv-status")
+const cvForget = byId("cv-forget")
+function showCv(info) {
+  cvStatus.textContent = info.saved
+    ? `Saved: ${info.name}. Every run uploads it to the form automatically.`
+    : "Upload it once. Every run then uploads it to the form for you."
+  cvForget.hidden = !info.saved
+}
+fetch("/api/cv").then(r => r.json()).then(showCv).catch(() => {})
+byId("cv-file").addEventListener("change", async event => {
+  const file = event.target.files[0]
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) { cvStatus.textContent = "That file is over 5 MB."; return }
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  const response = await fetch("/api/cv", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: file.name, content_base64: btoa(binary) })
+  })
+  if (response.ok) showCv(await response.json())
+  else cvStatus.textContent = (await response.json().catch(() => ({}))).detail || "Could not save the CV."
+})
+cvForget.addEventListener("click", async () => {
+  showCv(await (await fetch("/api/cv", { method: "DELETE" })).json())
+})
 
 document.addEventListener("keydown", event => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return

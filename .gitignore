@@ -9,3 +9,6 @@ video/exports/
 
 # third-party reference clones (never commit)
 reference/
+
+# saved user CV (personal data)
+user-cv/
