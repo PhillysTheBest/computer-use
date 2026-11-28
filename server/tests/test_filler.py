@@ -129,6 +129,17 @@ def test_task_never_lists_not_claimed_as_facts():
     assert "f4: job_title = Backend Intern" in facts_part
 
 
+def test_task_asks_the_user_instead_of_forbidding_the_field():
+    # live runs 051dfb13 and 4d0dfa7a: right_to_work was listed as "never enter", so ask_user never ran
+    task = filler.build_task("https://x.test/form/index.html", FACTS)
+    ask_part = task.partition("ASK THE USER")[2].partition("NOT CLAIMED")[0]
+    never_part = task.partition("NOT CLAIMED")[2].partition("Steps:")[0]
+    assert "right_to_work = Right to work in the UK" in ask_part
+    assert "Right to work" not in never_part
+    assert "Kubernetes" in never_part and "Cover note" in never_part
+    assert "cover_note" not in ask_part
+
+
 def test_skill_file_parses():
     skill = filler.load_skill(SERVER / "skills" / "narrate-and-gate.md")
     assert skill.name == "narrate-and-gate"
@@ -249,6 +260,33 @@ def test_idle_finish_cancels_session_and_reports_done(run):
     r._thread.join(3)
     assert "cancel" in handle.calls  # idle slot released
     assert events.STATE["state"] == "done"
+
+
+@pytest.mark.parametrize("gate_state,expected", [("submitting", "submitting"), ("asking", "asking"), ("paused", "running")])
+def test_session_running_event_does_not_override_gate_states(gate_state, expected):
+    r = filler.FillerRun(client_factory=lambda: None)
+    resumed = SimpleNamespace(model_dump=lambda mode="json": {"type": "ActiveStateChangeEvent", "data": {"state": "running"}})
+    batches = [SimpleNamespace(new_events=[resumed])]
+    client = SimpleNamespace(sessions=SimpleNamespace(get_session_changes=lambda *a, **k: batches.pop() if batches else None))
+    r._stop.set()
+    events.STATE["state"] = gate_state
+    r._tail(client, "sess-fake", filler.EventMapper(FACTS))
+    assert events.STATE["state"] == expected
+
+
+def test_live_view_prefers_public_share_link_on_the_api_host():
+    handle = FakeHandle()
+    client = SimpleNamespace(
+        sessions=SimpleNamespace(share_session=lambda sid: SimpleNamespace(share_url=f"/share/{sid}")),
+        _client_wrapper=SimpleNamespace(get_base_url=lambda: "https://agp.eu.hcompany.ai/api/v2"),
+    )
+    assert filler.FillerRun._live_view_url(client, handle) == "https://agp.eu.hcompany.ai/share/sess-fake"
+
+
+def test_live_view_falls_back_to_the_eu_host(monkeypatch):
+    monkeypatch.delenv("HAI_REGION", raising=False)
+    client = SimpleNamespace(sessions=SimpleNamespace())  # sharing unavailable
+    assert filler.FillerRun._live_view_url(client, FakeHandle()) == "https://platform.eu.hcompany.ai/agent-view/sess-fake"
 
 
 def test_steering_without_run_raises():

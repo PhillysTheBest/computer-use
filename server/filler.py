@@ -94,18 +94,37 @@ INSTRUCTIONS = """You fill one job application form for the user, on our own tes
 Hard rules:
 - Type only values listed in the FACTS of the task, or answers the user gave through ask_user.
 - Never type, tick or select anything listed under NOT CLAIMED. Leave it empty or unticked.
-- If a required field has no fact, call ask_user. Never guess.
+- ASK THE USER: before you leave the form page, call ask_user once for each field listed there.
+  Enter exactly the answer. If the answer is empty, leave that field blank. Never answer it yourself.
+- If any other required field has no fact, call ask_user. Never guess.
 - On the review page call request_approval. Click Submit only if it returns approved true.
   If approved is false, re-read the review page and call request_approval again.
 - Never log in, pay, download, or open any site other than the form.
 - Follow the narrate-and-gate skill: the first line of every step is `Say: <at most 12 words>`."""
 
 
+def _label_key(label: str) -> str:
+    return label.split("(")[0].strip().lower()
+
+
+def user_fields(path: Path = FORM_FIELDS_PATH) -> list[dict]:
+    """Form fields only the user can answer (`"expect": "user"` in contracts/form-fields.json)."""
+    spec = json.loads(path.read_text(encoding="utf-8-sig"))
+    return [f for f in spec.get("fields", []) if f.get("expect") == "user"]
+
+
 def build_task(start_url: str, facts: dict) -> str:
     lines = [f"Fill the job application form at {start_url} for {facts.get('candidate', 'the user')}.", "", "FACTS (id: field = value):"]
     for f in facts["facts"]:
         lines.append(f"- {f['id']}: {f.get('field', f['kind'])} = {f.get('value', f['text'])}")
-    lines += ["", "NOT CLAIMED (never enter these): " + "; ".join(facts.get("not_claimed", []))]
+    ask = user_fields()
+    if ask:
+        lines += ["", "ASK THE USER (not in the CV; call ask_user for each, then enter the answer):"]
+        lines += [f"- {f['name']} = {f['label']}" for f in ask]
+    # facts.json also lists the ask-the-user fields as not claimed; "never enter" would stop the question.
+    asked = {_label_key(f["label"]) for f in ask}
+    never = [item for item in facts.get("not_claimed", []) if _label_key(item) not in asked]
+    lines += ["", "NOT CLAIMED (never enter these, do not ask): " + "; ".join(never)]
     lines += [
         "",
         "Steps: fill each field on the form, continue to the review page, call request_approval with",
@@ -431,7 +450,7 @@ class FillerRun:
             )
             self.handle = handle
             events.emit("status", state="running", session_id=handle.id)
-            events.emit("live_view", url=self._live_view_url(handle))
+            events.emit("live_view", url=self._live_view_url(client, handle))
             # H takes ~25-30 s to boot the browser; tell the user something is happening.
             events.emit("narration", text="Opening the application form", step=0)
             tail = threading.Thread(target=self._tail, args=(client, handle.id, mapper), daemon=True, name="filler-tail")
@@ -504,11 +523,15 @@ class FillerRun:
                 return
 
     @staticmethod
-    def _live_view_url(handle: Any) -> str:
+    def _live_view_url(client: Any, handle: Any) -> str:
+        """Public no-login share link (as in verifier.py), else Agent View on our region's host.
+
+        The API's agent_view_url pointed at the US host on an EU key, so it is not used.
+        """
         try:
-            url = getattr(handle.get(), "agent_view_url", None)
-            if url:
-                return url
+            path = getattr(client.sessions.share_session(handle.id), "share_url", None)
+            if path:
+                return path if path.startswith("http") else client._client_wrapper.get_base_url().split("/api")[0] + path
         except Exception:
             pass
         host = "platform.hcompany.ai" if os.getenv("HAI_REGION", "EU").upper() == "US" else "platform.eu.hcompany.ai"

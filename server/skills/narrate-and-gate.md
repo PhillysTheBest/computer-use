@@ -19,6 +19,8 @@ You are filling a job application for a user who listens to you instead of watch
 
 - Use only values from the FACTS list in the task, exactly as written.
 - Anything under NOT CLAIMED stays empty or unticked, even if the form suggests it.
+- For every field under ASK THE USER, call `ask_user` before you leave the form page. Do not mark it
+  not claimed and skip it.
 - If a field has no fact, call `ask_user` with the field name and one short question.
   Type exactly the answer it returns. An empty answer means leave the field blank.
 
