@@ -197,3 +197,61 @@ def test_start_verifier_stops_when_run_leaves_verifying(monkeypatch):
     _run_verifier(monkeypatch, observe, before_thread=lambda fake: box.update(fake=fake))
     assert seen == {"before": False, "after": True}
     assert verifier._latest is None
+
+
+def test_rows_say_where_each_value_came_from():
+    observed = verifier.VerifierResult(reference="VA-DEMO07", fields=[{"field": "Full name", "value": "Alex Rivera"}])
+    records = [dict(field="full_name", value="Alex Rivera", source="f1"),
+               dict(field="right_to_work", value="Yes", source="user"),
+               dict(field="cover_note", value="", source="blank")]
+    rows = verifier.build_receipt("demo", records, observed, "v", "r", "f", "fr")["fields"]
+    validate(dict(job_url="d", submitted=False, counts={"from_cv": 1, "from_user": 1, "blank": 1}, fields=rows,
+                  verifier_session="v", replay_url="r", checked_at="2026-11-28T14:00:00+00:00"), SCHEMA)
+    assert rows[0]["source_text"] == "cv:line 1"  # from contracts/facts.json
+    assert rows[1]["source_text"] == "told by you"
+    assert "source_text" not in rows[2]
+
+
+def test_one_retry_after_a_transient_verifier_failure(monkeypatch):
+    observed = verifier.VerifierResult(reference="VA-DEMO08", fields=[{"field": "Full name", "value": "Demo"}])
+    calls = []
+
+    def flaky(should_stop=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("Verifier session did not finish successfully")
+        return observed, "verifier-2", "https://share/verifier-2"
+    fake = _run_verifier(monkeypatch, flaky, submission_ref="VA-DEMO08")
+    assert len(calls) == 2
+    assert [t for t, _ in fake.events] == ["status", "receipt", "status"]
+    assert fake.events[1][1]["receipt"]["verifier_session"] == "verifier-2"
+
+
+def test_no_retry_after_cancel_or_on_a_setup_error(monkeypatch):
+    calls = []
+
+    def fails(exc):
+        def observe(should_stop=None):
+            calls.append(1)
+            raise exc
+        return observe
+    monkeypatch.setattr(verifier, "observe", fails(RuntimeError("x")))
+    try:
+        verifier.observe_with_retry(lambda: True)  # run already cancelled
+    except RuntimeError:
+        pass
+    assert len(calls) == 1
+    calls.clear()
+    monkeypatch.setattr(verifier, "observe", fails(KeyError("PUBLIC_BASE_URL")))
+    try:
+        verifier.observe_with_retry(lambda: False)
+    except KeyError:
+        pass
+    assert len(calls) == 1
+
+
+def test_rate_limit_is_retried_but_bad_key_is_not():
+    from hai_agents.core.api_error import ApiError
+    assert verifier._transient(ApiError(status_code=429))
+    assert verifier._transient(ApiError(status_code=503))
+    assert not verifier._transient(ApiError(status_code=401))
