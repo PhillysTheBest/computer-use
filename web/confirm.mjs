@@ -10,7 +10,7 @@ export function needsConfirmation(event) {
     return { field: event.field, value: event.value || "", reason: LABELS.asked, kind: "asked" }
   }
   if (!source || source === "blank" || event.status === "blank" || !event.value) {
-    return { field: event.field, value: "", reason: LABELS.blank, kind: "blank" }
+    return { field: event.field, value: "", reason: event.question ? `Left blank. Asked: ${event.question}` : LABELS.blank, kind: "blank" }
   }
   return null // a CV fact filled it: nothing to confirm
 }

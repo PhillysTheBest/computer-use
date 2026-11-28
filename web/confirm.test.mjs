@@ -22,3 +22,8 @@ test("ignores events without a field", () => {
   assert.equal(needsConfirmation({}), null)
   assert.equal(needsConfirmation(null), null)
 })
+
+test("a blank field keeps the question the agent could not answer", () => {
+  const item = needsConfirmation({ field: "Right to work", value: "", source: "blank", status: "blank", question: "Do you have the right to work in the UK?" })
+  assert.match(item.reason, /right to work in the UK/)
+})
