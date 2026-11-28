@@ -1,0 +1,152 @@
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from server import gate  # noqa: E402
+from server.fingerprint import fingerprint  # noqa: E402
+
+REVIEW = "/form/review.html"
+FIELDS = {"full_name": "Ada Lovelace", "job_title": "Backend intern", "right_to_work": "Yes"}
+
+
+@pytest.fixture
+def events(monkeypatch):
+    log = []
+    monkeypatch.setattr(gate, "emit", lambda type, **f: log.append({"type": type, **f}))
+    monkeypatch.setattr(gate, "STATE", {})
+    gate.reset()
+    return log
+
+
+@pytest.fixture
+def client(events):
+    app = FastAPI()
+    app.include_router(gate.router)
+    return TestClient(app)
+
+
+def wait_for(events, type_, timeout=2.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        for e in events:
+            if e["type"] == type_:
+                return e
+        time.sleep(0.01)
+    raise AssertionError(f"no {type_} event")
+
+
+def run_in_thread(fn, *args):
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("r", fn(*args)), daemon=True)
+    t.start()
+    return t, out
+
+
+def approve(client, events, fields=FIELDS):
+    client.post("/api/page-state", json={"url": REVIEW, "fields": fields})
+    t, out = run_in_thread(gate.request_approval_impl, "3 fields", [])
+    call = wait_for(events, "approval")
+    client.post("/api/approve", json={"call_id": call["call_id"], "approved": True})
+    t.join(2)
+    return call, out["r"]
+
+
+def test_fingerprint_stable_under_key_order():
+    a = fingerprint(REVIEW, {"a": "1", "b": "2"})
+    b = fingerprint(REVIEW, {"b": "2", "a": "1"})
+    assert a == b and a.startswith("sha256:") and len(a) == len("sha256:") + 64
+    assert fingerprint("https://x.trycloudflare.com/form/review.html", {"a": "1", "b": "2"}) == a
+    assert fingerprint(REVIEW, {"a": "1", "b": "3"}) != a
+
+
+def test_approval_matching_page_allows_submit_then_next_change_blocks(client, events):
+    assert client.get("/api/submit-allowed").json()["allowed"] is False
+    call, result = approve(client, events)
+    assert call["fingerprint"] == fingerprint(REVIEW, FIELDS)
+    assert gate.STATE["page_state"] == {"url": REVIEW, "fields": FIELDS}
+    assert result == {"approved": True, "reason": "approved by the user"}
+    assert client.get("/api/submit-allowed").json()["allowed"] is True
+    changed = {**FIELDS, "job_title": "Backend intern (changed)"}
+    client.post("/api/page-state", json={"url": REVIEW, "fields": changed})
+    assert client.get("/api/submit-allowed").json() == {"allowed": False, "reason": "not approved"}
+
+
+def test_approval_void_after_tamper_repost_before_enter(client, events):
+    client.post("/api/page-state", json={"url": REVIEW, "fields": FIELDS})
+    t, out = run_in_thread(gate.request_approval_impl, "3 fields", [])
+    call = wait_for(events, "approval")
+    client.post("/api/tamper", json={"on": True})
+    assert client.get("/api/tamper").json() == {"on": True}
+    client.post("/api/page-state", json={"url": REVIEW, "fields": {**FIELDS, "job_title": "x (changed)"}})
+    client.post("/api/approve", json={"call_id": call["call_id"], "approved": True})
+    t.join(2)
+    assert out["r"] == {"approved": False, "reason": "page changed"}
+    assert client.get("/api/submit-allowed").json()["allowed"] is False
+    assert wait_for(events, "approval_result")["approved"] is False
+
+
+def test_rejected_approval(client, events):
+    client.post("/api/page-state", json={"url": REVIEW, "fields": FIELDS})
+    t, out = run_in_thread(gate.request_approval_impl, "3 fields", [])
+    call = wait_for(events, "approval")
+    client.post("/api/approve", json={"call_id": call["call_id"], "approved": False})
+    t.join(2)
+    assert out["r"]["approved"] is False
+    assert client.get("/api/submit-allowed").json()["allowed"] is False
+
+
+def test_ask_user_unblocks_on_answer_and_is_idempotent(client, events):
+    t, out = run_in_thread(gate.ask_user_impl, "right_to_work", "Do you have the right to work in the UK?")
+    q = wait_for(events, "question")
+    assert q["field"] == "right_to_work"
+    assert gate.STATE["state"] == "asking"
+    assert t.is_alive()
+    assert client.post("/api/answer", json={"call_id": q["call_id"], "answer": "Yes"}).status_code == 200
+    t.join(2)
+    assert out["r"] == {"answer": "Yes"}
+    assert gate.STATE["state"] == "running"
+    # the SDK may run a tool twice: the same call returns the same answer without asking again
+    assert gate.ask_user_impl("right_to_work", "Do you have the right to work in the UK?") == {"answer": "Yes"}
+    assert [e["type"] for e in events].count("question") == 1
+    assert client.post("/api/answer", json={"call_id": "ask-999", "answer": "x"}).status_code == 404
+
+
+def test_ask_user_timeout_returns_blank(events):
+    assert gate.ask_user_impl("salary", "Expected salary?", timeout=0.05) == {"answer": ""}
+
+
+def test_submission_404_then_snapshot_and_single_use(client, events):
+    assert client.get("/api/submission").status_code == 404
+    assert client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS}).status_code == 403
+    approve(client, events)
+    r = client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS})
+    assert r.status_code == 200
+    ref = r.json()["reference"]
+    assert ref.startswith("VA-") and len(ref) == 9
+    got = client.get("/api/submission").json()
+    assert got["reference"] == ref and got["fields"] == FIELDS and got["url"] == REVIEW
+    assert got["submitted_at"] == r.json()["submitted_at"]
+    # single-use: a second submit is refused
+    assert client.get("/api/submit-allowed").json()["allowed"] is False
+    assert client.post("/api/submission", json={"url": REVIEW, "fields": FIELDS}).status_code == 403
+
+
+def test_build_gate_tools_names():
+    pytest.importorskip("hai_agents")
+    names = [t.name for t in gate.build_gate_tools()]
+    assert names == ["ask_user", "request_approval"]
+
+
+def test_cancel_stops_waiting(events):
+    gate.STATE["cancelled"] = True
+    t0 = time.time()
+    assert gate.ask_user_impl("salary", "Expected salary?", timeout=30) == {"answer": ""}
+    assert gate.request_approval_impl("x", [], timeout=30) == {"approved": False, "reason": "run cancelled"}
+    assert time.time() - t0 < 2
