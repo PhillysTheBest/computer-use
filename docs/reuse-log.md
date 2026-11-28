@@ -11,6 +11,9 @@ Every reference repo is cloned into `reference/` (gitignored). Read its licence 
 | Nori | no public repo | ideas only |
 | maxxie114/REAL-Hackathon-browser-agent-benchmark | not cloned, no licence seen | skip |
 
+## Lead decision (2026-11-28, TYK3, said in chat)
+TYK3 states JobAgent and Donna may be taken and adapted as open projects. Not independently verified: JobAgent's `LICENSE` still reads "MIT with Commercial Use Restriction" and Donna has no licence file. Use is limited to this non-commercial hackathon build, and anything taken must be listed below and declared in the submission. Nori has no public code. Anything ported is adapted into our owned paths, never edited inside `reference/`.
+
 ## Code ported
 | Date | From (repo, file, function) | Into (our file) | Who |
 |---|---|---|---|
