@@ -16,8 +16,28 @@ const fileTypes = {
 test("demo form changes review values and confirms the values submitted", async t => {
   let allowed = false
   let tamperOn = false
+  let submitted
   const pageStates = []
   const server = http.createServer(async (request, response) => {
+    if (request.url === "/api/submission") {
+      if (request.method === "POST") {
+        assert.equal(allowed, true)
+        const chunks = []
+        for await (const chunk of request) chunks.push(chunk)
+        submitted = {
+          ...JSON.parse(Buffer.concat(chunks)),
+          reference: "VA-ABCDEF",
+          submitted_at: new Date().toISOString()
+        }
+        const { reference, submitted_at } = submitted
+        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ reference, submitted_at }))
+      } else if (submitted) {
+        response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(submitted))
+      } else {
+        response.writeHead(404).end()
+      }
+      return
+    }
     if (request.url === "/api/page-state") {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
@@ -46,6 +66,10 @@ test("demo form changes review values and confirms the values submitted", async 
   const browser = await chromium.launch({ channel: "chrome" })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const verifier = await browser.newPage()
+  await verifier.goto(base + "/form/confirmation.html")
+  await verifier.getByText("No submission yet").waitFor()
+
   await page.goto(base + "/form/index.html")
   await page.getByLabel("Full name").fill("Morgan Example")
   await page.getByLabel("Email").fill("morgan@example.test")
@@ -86,10 +110,15 @@ test("demo form changes review values and confirms the values submitted", async 
   allowed = true
   await page.getByRole("button", { name: "Submit demo application" }).click()
   await page.waitForURL("**/confirmation.html")
+  await page.getByText("VA-ABCDEF").waitFor()
   assert.equal(await page.getByRole("heading").textContent(), "Demo application received")
   assert.match(await page.locator("#reference").textContent(), /^VA-[A-F0-9]{6}$/)
   assert.equal(await page.locator('[data-field="skills"]').textContent(), "Python, SQL")
   assert.ok(pageStates.some(state => state.url === "/form/review.html" && state.fields.job_title === "Backend Intern (changed)"))
   assert.equal(await title.textContent(), "Backend Intern (changed)")
   assert.equal(await page.locator('[data-field="right_to_work"]').textContent(), "yes")
+  assert.equal(submitted.url, "/form/review.html")
+  await verifier.reload()
+  await verifier.getByText("VA-ABCDEF").waitFor()
+  assert.equal(await verifier.locator('[data-field="job_title"]').textContent(), "Backend Intern (changed)")
 })

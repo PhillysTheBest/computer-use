@@ -1,5 +1,4 @@
 const draftKey = "verified-apply:draft"
-const confirmationKey = "verified-apply:confirmation"
 const labels = {
   full_name: "Full name",
   email: "Email",
@@ -92,7 +91,6 @@ if (form) {
     event.preventDefault()
     const fields = collectFields()
     sessionStorage.setItem(draftKey, JSON.stringify(fields))
-    sessionStorage.removeItem(confirmationKey)
     await publishFields(fields)
     location.assign("review.html")
   })
@@ -132,8 +130,7 @@ if (review) {
     tamper.checked = false
     refreshReview()
     tamper.addEventListener("change", refreshReview)
-    const timer = setInterval(pollTamper, 1000)
-    window.addEventListener("pagehide", () => clearInterval(timer), { once: true })
+    setInterval(pollTamper, 1000)
     pollTamper()
     review.hidden = false
 
@@ -151,9 +148,19 @@ if (review) {
           return
         }
 
-        const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 6).toUpperCase()
-        sessionStorage.setItem(confirmationKey, JSON.stringify({ reference: `VA-${suffix}`, fields }))
+        const submission = await fetch("/api/submission", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: location.pathname, fields })
+        })
+        if (submission.status === 409 || submission.status === 403) {
+          status.textContent = "Blocked: not approved"
+          return
+        }
+        if (!submission.ok) throw new Error("Submission unavailable")
         location.assign("confirmation.html")
+      } catch {
+        status.textContent = "Could not record the demo application. Try again."
       } finally {
         submit.disabled = false
       }
@@ -165,15 +172,25 @@ if (review) {
 }
 
 const confirmation = document.querySelector("#confirmation")
-if (confirmation) {
-  const submitted = readSaved(confirmationKey)
-  if (submitted) {
+if (confirmation) loadConfirmation()
+
+async function loadConfirmation() {
+  const message = document.querySelector("#confirmation-status")
+  try {
+    const response = await fetch("/api/submission", { cache: "no-store" })
+    if (response.status === 404) {
+      message.textContent = "No submission yet"
+      return
+    }
+    if (!response.ok) throw new Error("Confirmation unavailable")
+    const { reference, fields } = await response.json()
     document.querySelector("#confirmation-title").textContent = "Demo application received"
-    document.querySelector("#reference").textContent = submitted.reference
-    renderFields(submitted.fields)
-    publishFields(submitted.fields)
+    document.querySelector("#reference").textContent = reference
+    renderFields(fields)
+    publishFields(fields)
     confirmation.hidden = false
-  } else {
-    document.querySelector("#missing").hidden = false
+    message.hidden = true
+  } catch {
+    message.textContent = "Could not load the demo confirmation. Refresh to try again."
   }
 }
