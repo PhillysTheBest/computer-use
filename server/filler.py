@@ -22,6 +22,7 @@ from typing import Any, Callable
 import httpx
 import pydantic
 
+import cvstore
 import events
 from hai_client import REPO_ROOT, make_client
 
@@ -68,11 +69,8 @@ class FillResult(pydantic.BaseModel):
 
 
 def load_facts(path: Path | None = None) -> dict:
-    """Facts for this run. FACTS_PATH (env, relative to the repo root) points at a local-only file, so a
-    real CV never has to be committed; without it the fake CV in contracts/facts.json is used."""
-    if path is None:
-        env = os.getenv("FACTS_PATH", "").strip()
-        path = (REPO_ROOT / env if env and not Path(env).is_absolute() else Path(env)) if env else FACTS_PATH
+    # FACTS_FILE (e.g. user-cv/facts.json, gitignored) swaps the fake CV for the user's own facts.
+    path = path or Path(os.getenv("FACTS_FILE") or FACTS_PATH)
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
@@ -118,6 +116,29 @@ def user_fields(path: Path = FORM_FIELDS_PATH) -> list[dict]:
     return [f for f in spec.get("fields", []) if f.get("expect") == "user"]
 
 
+def cv_evidence(facts: dict) -> dict:
+    """Offer the agent only the facts Cognee retrieves for the form's CV fields (#2, #3).
+
+    One lookup per CV field, in parallel (memory.TIMEOUT_S each). A field whose lookup misses, times
+    out or errors falls back to all local facts (memory.find_evidence), so the run never loses a fact;
+    with Cognee off (the default) this returns `facts` unchanged and emits nothing.
+    """
+    import memory
+    from concurrent.futures import ThreadPoolExecutor
+
+    if not memory.enabled():
+        return facts
+    fields = [f for f in json.loads(FORM_FIELDS_PATH.read_text(encoding="utf-8-sig"))["fields"] if f["expect"] == "cv"]
+    events.emit("narration", text="Checking your CV memory for each field", step=0)
+    with ThreadPoolExecutor(max_workers=max(1, len(fields))) as pool:
+        found = list(pool.map(lambda f: memory.find_evidence(f"Which CV fact gives the candidate's {f['label']}?", facts["facts"]), fields))
+    keep: set[str] = set()
+    for f, (matched, log) in zip(fields, found):
+        keep.update(x["id"] for x in matched)
+        events.emit("memory", field=f["name"], source="cognee" if log["status"] == "hit" else "local", **log)
+    return {**facts, "facts": [x for x in facts["facts"] if x["id"] in keep]}
+
+
 def build_task(start_url: str, facts: dict) -> str:
     lines = [f"Fill the job application form at {start_url} for {facts.get('candidate', 'the user')}.", "", "FACTS (id: field = value):"]
     for f in facts["facts"]:
@@ -130,6 +151,8 @@ def build_task(start_url: str, facts: dict) -> str:
     asked = {_label_key(f["label"]) for f in ask}
     never = [item for item in facts.get("not_claimed", []) if _label_key(item) not in asked]
     lines += ["", "NOT CLAIMED (never enter these, do not ask): " + "; ".join(never)]
+    if cvstore.saved_cv():
+        lines += ["", f"CV FILE: if the form has a CV/resume upload, upload the file at {cvstore.REMOTE_PATH} (a file input or an Attach/Upload button). Never upload any other file."]
     lines += [
         "",
         "Steps: fill each field on the form, continue to the review page, call request_approval with",
@@ -409,6 +432,10 @@ def _start_verifier(job_url: str) -> bool:
 # ---------------------------------------------------------------- the run
 
 
+STALL_S = float(os.getenv("FILLER_STALL_S", "45"))  # no change from H for this long = stalled
+RECONNECT_BASE_S = 1.0  # /changes poll failures back off 1, 2, 4, 8 s ...
+RECONNECT_CAP_S = 8.0  # ... capped here; the cursor (from_index) is kept, so nothing is replayed twice
+_HUMAN_WAIT = ("paused", "asking", "approving")  # waiting on the human is not a stall
 CANCEL_RECHECK_S = 2.0  # after Esc, re-check the H session this often
 CANCEL_GIVE_UP_S = 60.0  # and stop re-cancelling after this long
 _TERMINAL = {"completed", "failed", "timed_out", "interrupted"}
@@ -424,6 +451,7 @@ class FillerRun:
         self._cancelled = False
         self._real = False  # True for a job-URL run: tailored docs, no verifier, never submits
         self._over = threading.Event()  # set once wait_for_completion returned (the H session settled)
+        self.reconnects = 0  # /changes poll failures in the current run (see _tail)
 
     @property
     def active(self) -> bool:
@@ -541,7 +569,7 @@ class FillerRun:
                 job = tailored.pop("_job")
             handle = client.start_session(
                 agent=build_agent(job_url, real),
-                messages=build_task_real(job_url, facts, tailored, job) if real else build_task(job_url, facts),
+                messages=build_task_real(job_url, facts, tailored, job) if real else build_task(job_url, cv_evidence(facts)),
                 tools=_gate_tools() or None,
                 answer_schema=FillResult,
                 max_steps=MAX_STEPS,
@@ -549,6 +577,7 @@ class FillerRun:
                 queue=False,
             )
             self.handle = handle
+            self._send_cv(client, handle)
             if self._cancelled:  # Esc while the session was being created: stop it, narrate nothing
                 self._cancel_until_stopped(handle)
                 self._wait(handle)
@@ -578,6 +607,20 @@ class FillerRun:
             events.emit("error", message=f"{type(exc).__name__}: {_short(str(exc), 200)}")
             events.emit("status", state="failed")
 
+    def _send_cv(self, client: Any, handle: Any) -> None:
+        """Put the user's saved CV PDF on the cloud browser; the task text tells the agent to upload it."""
+        found = cvstore.saved_cv()
+        if not found:
+            return
+        try:
+            import base64
+
+            client.session_files.write_file(handle.id, path=cvstore.REMOTE_PATH,
+                                            content_base64=base64.b64encode(found[1]).decode())
+        except Exception as exc:  # the run still works without the upload
+            events.emit("narration", text="I could not copy your CV to the browser, so I will skip the upload", step=0)
+            print(f"cv upload failed: {type(exc).__name__}: {_short(str(exc), 200)}")
+
     def _wait(self, handle: Any) -> Any:
         for attempt in range(1, _MAX_POLL_RETRIES + 1):
             try:
@@ -603,15 +646,54 @@ class FillerRun:
         events.emit("status", state="done")
 
     def _tail(self, client: Any, session_id: str, mapper: EventMapper) -> None:
-        """Long-poll /changes with our own cursor and emit narration/field/status events."""
+        """Long-poll /changes with our own cursor and emit narration/field/status events.
+
+        Also the heartbeat (#5) and reconnect (#9): STATE["heartbeat"] always holds the seconds since
+        H last changed, the stall flag and the reconnect count (GET /api/state). A `heartbeat` event
+        and a spoken line go out only when the agent stalls or recovers, or the poll drops or recovers.
+        Poll failures back off exponentially and keep `from_index`, so the H session (which holds the
+        browser) is resumed where it was, with no event emitted twice.
+        """
         from_index = 0
+        last_change = time.monotonic()
+        stalled = False
+        failures = 0
+        self.reconnects = 0
+
+        def beat(changed: bool) -> None:
+            nonlocal last_change, stalled
+            now = time.monotonic()
+            if changed or events.STATE.get("state") in _HUMAN_WAIT:
+                last_change = now
+            quiet = now - last_change
+            if not stalled and quiet > STALL_S and not self._cancelled:
+                stalled = True
+                events.emit("heartbeat", stalled=True, last_change_s=round(quiet, 1), reconnects=self.reconnects)
+                events.emit("narration", text="The agent has gone quiet, still watching", step=mapper.step)
+            elif stalled and changed:
+                stalled = False
+                events.emit("heartbeat", stalled=False, last_change_s=0.0, reconnects=self.reconnects)
+            events.STATE["heartbeat"] = {"last_change_s": round(quiet, 1), "stalled": stalled, "reconnects": self.reconnects}
+
         while True:
             try:
                 changes = client.sessions.get_session_changes(session_id, from_index=from_index, include_events=True, wait_for_seconds=10)
             except Exception:
-                if self._stop.wait(1.0):
+                failures += 1
+                self.reconnects += 1
+                if failures == 1 and not self._cancelled:
+                    events.emit("heartbeat", reconnecting=True, stalled=stalled, reconnects=self.reconnects)
+                    events.emit("narration", text="Lost contact with the agent, reconnecting", step=mapper.step)
+                beat(False)
+                if self._stop.wait(min(RECONNECT_BASE_S * 2 ** (failures - 1), RECONNECT_CAP_S)):
                     return
                 continue
+            if failures:
+                failures = 0
+                if not self._cancelled:
+                    events.emit("heartbeat", reconnecting=False, stalled=stalled, reconnects=self.reconnects)
+                    events.emit("narration", text="Reconnected, picking up where it left off", step=mapper.step)
+            beat(bool(changes is not None and changes.new_events))
             if changes is not None:
                 batch = changes.new_events or []
                 for ev in batch:

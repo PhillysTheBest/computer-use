@@ -88,6 +88,12 @@ kbd {
 button kbd { margin-left: .35rem; background: rgb(255 255 255 / .2); color: inherit; border-color: rgb(255 255 255 / .35); }
 button.secondary kbd { background: transparent; border-color: currentColor; }
 
+#connection {
+  margin: 1rem clamp(1rem, 3vw, 2rem) 0; padding: .6rem 1rem; border-radius: 10px;
+  border: 1px solid #f0d58a; background: #fff8e1; color: #6b4e00;
+}
+#connection[data-kind="ok"] { border-color: #b7dfc0; background: #eaf7ee; color: #1e5b2f; }
+
 #notice {
   margin: 1rem clamp(1rem, 3vw, 2rem) 0; padding: .7rem 1rem;
   border-radius: 10px; background: #fdecea; color: var(--danger); border: 1px solid #f5c2bd;
@@ -100,7 +106,7 @@ button.secondary kbd { background: transparent; border-color: currentColor; }
   padding: 1.25rem clamp(1rem, 3vw, 2rem) 2.5rem;
   max-width: 100rem; margin: 0 auto;
 }
-@media (max-width: 960px) { .stage { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .stage { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- agent screen */
 .screen-card {
@@ -147,6 +153,49 @@ button.secondary kbd { background: transparent; border-color: currentColor; }
   background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem;
 }
 .panel h2 { margin-bottom: .6rem; }
+.job-panel { grid-column: 1 / -1; }
+.job-panel form { display: grid; gap: .4rem; }
+.job-panel label { font-size: .9rem; font-weight: 600; }
+.job-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.job-actions input { flex: 1 1 20rem; min-width: 0; }
+#job-progress, #job-result { margin-top: .75rem; }
+#job-result { overflow-wrap: anywhere; }
+#job-result h3 { margin: 0 0 .4rem; }
+#job-result h4 { margin: .7rem 0 .2rem; }
+#job-result ul { margin: 0; padding-left: 1.2rem; }
+.job-head { display: flex; justify-content: space-between; gap: 1.25rem; flex-wrap: wrap; align-items: flex-start; }
+.job-head > div:first-child { flex: 1 1 22rem; min-width: 0; }
+.fit { display: grid; justify-items: center; padding: .6rem 1.1rem; border: 2px solid var(--line); border-radius: var(--radius); font-size: .8rem; color: var(--ink-soft); }
+.fit-num { font-size: 2.6rem; font-weight: 750; line-height: 1; }
+.fit[data-band="good"] { border-color: var(--accent); } .fit[data-band="good"] .fit-num { color: var(--accent); }
+.fit[data-band="mid"] { border-color: var(--ask); } .fit[data-band="mid"] .fit-num { color: var(--ask); }
+.fit[data-band="low"] { border-color: var(--danger); } .fit[data-band="low"] .fit-num { color: var(--danger); }
+.job-grid { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 1fr); margin-top: 1rem; }
+@media (max-width: 960px) { .job-grid { grid-template-columns: 1fr; } }
+#job-result ul.heat { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.chip { display: inline-flex; flex-direction: column; padding: .3rem .65rem; border: 2px solid; border-radius: 10px; font-size: .88rem; font-weight: 600; line-height: 1.25; }
+.chip small { font-weight: 400; font-size: .72rem; color: var(--ink-soft); }
+.chip.proven { border-color: var(--accent); background: var(--accent-soft); }
+.chip.partial { border-color: var(--ask); background: var(--ask-soft); }
+.chip.missing { border-color: var(--danger); background: #fdecea; }
+.chip.not_claimed { border-color: var(--approve); border-style: dashed; background: var(--approve-soft); }
+.legend { margin-top: .5rem; font-size: .78rem; }
+.legend .chip { display: inline-flex; padding: 0 .4rem; font-size: .75rem; border-width: 1px; border-radius: 6px; }
+.cats { margin-top: .75rem; display: grid; gap: .35rem; }
+.cat { display: grid; grid-template-columns: 9.5rem 1fr 2rem; gap: .6rem; align-items: center; font-size: .85rem; }
+.cat .bar { height: .6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
+.cat .bar i { display: block; height: 100%; background: var(--accent); }
+#job-result ul.reqs { list-style: none; padding: 0; display: grid; gap: .3rem; font-size: .88rem; }
+.reqs li { padding-left: 1.4rem; position: relative; }
+.reqs li::before { content: "•"; position: absolute; left: .4rem; color: var(--ink-soft); }
+.reqs li[data-s="ok"]::before { content: "✓"; color: var(--accent); font-weight: 700; left: .2rem; }
+.reqs li[data-s="gap"]::before { content: "✗"; color: var(--danger); font-weight: 700; left: .2rem; }
+.fixes { background: var(--ask-soft); border: 2px solid var(--ask); border-radius: var(--radius); padding: .9rem; align-self: start; }
+.fixes .eyebrow { color: var(--ask); } .fixes h4 { margin-top: 0; }
+#fix-list { margin: 0 0 .75rem; padding-left: 1.2rem; display: grid; gap: .55rem; font-size: .88rem; }
+#fix-list .sev { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--danger); margin-right: .3rem; }
+#rewrite-out pre { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .7rem; font: inherit; font-size: .82rem; }
+
 .eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .35rem; }
 
 .attention { border-width: 2px; animation: rise .25s ease-out; }
@@ -165,6 +214,19 @@ input:not([type="checkbox"]) {
 }
 #answer-help { font-size: .8rem; color: var(--ink-soft); }
 #answer-form button { justify-self: start; background: var(--ask); }
+
+.demo-chat form { display: grid; gap: .4rem; margin-top: .8rem; }
+.demo-chat label { font-size: .9rem; font-weight: 600; }
+.demo-chat-compose { display: flex; flex-wrap: wrap; gap: .5rem; }
+.demo-chat-compose input { flex: 1 1 10ch; min-width: 0; }
+#demo-chat-log {
+  display: grid; gap: .5rem; list-style: none; margin: .75rem 0 0; padding: 0;
+  max-height: 14rem; overflow: auto; overflow-wrap: anywhere;
+}
+#demo-chat-log:empty { margin: 0; }
+#demo-chat-log li { background: var(--bg); padding: .5rem .65rem; border-radius: 8px; }
+#demo-chat-log li:nth-child(even) { background: var(--accent-soft); }
+#demo-chat-log strong { display: block; font-size: .8rem; }
 
 #approval-summary { font-weight: 600; margin-bottom: .6rem; }
 #approval-fields {

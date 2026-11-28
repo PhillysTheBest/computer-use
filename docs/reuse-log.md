@@ -37,3 +37,4 @@ TYK3 states JobAgent and Donna may be taken and adapted as open projects. Not in
 | hcompai/computer-use-agents-demos `examples/counterfeit_detection/main.py` (MIT) | note only: already-answered tool calls are not re-dispatched, so tools are written to be idempotent | `server/gate.py` module docstring | Philbert's Claude Code |
 
 Declare everything ported here in the submission text as well.
+| 2026-11-28 | none: scorer is original code (idea only: ATS keyword-match scoring, as in JobAgent's resume match) | `server/scorer.py`, `web/score.html` | TYK3's Claude |

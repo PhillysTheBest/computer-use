@@ -79,9 +79,9 @@ def test_vault_is_bound_only_when_configured(monkeypatch):
 def test_facts_path_env_overrides_default(monkeypatch, tmp_path):
     f = tmp_path / "mine.json"
     f.write_text('{"candidate": "Test Person", "facts": [], "not_claimed": []}', encoding="utf-8")
-    monkeypatch.setenv("FACTS_PATH", str(f))
+    monkeypatch.setenv("FACTS_FILE", str(f))
     assert filler.load_facts()["candidate"] == "Test Person"
-    monkeypatch.delenv("FACTS_PATH")
+    monkeypatch.delenv("FACTS_FILE")
     assert filler.load_facts()["candidate"] == "Alex Rivera"
 
 

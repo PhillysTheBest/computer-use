@@ -21,13 +21,76 @@
       <button type="button" id="start">Start application</button>
       <button type="button" class="secondary" id="pause" disabled>Pause</button>
       <button type="button" class="secondary danger" id="cancel" disabled>Cancel</button>
+      <button type="button" class="secondary" id="repeat" disabled>Repeat last line</button>
       <label class="toggle"><input type="checkbox" id="mute"> Mute voice</label>
     </div>
   </header>
 
+  <p id="connection" role="status" hidden></p>
   <p id="notice" role="alert" hidden></p>
 
   <main class="stage">
+    <section class="panel job-panel" aria-labelledby="job-heading">
+      <h2 id="job-heading">Read a job posting</h2>
+      <form id="job-form">
+        <label for="job-url">Job posting URL</label>
+        <div class="job-actions">
+          <input id="job-url" type="text" inputmode="url" autocomplete="url" required>
+          <button type="submit" id="read-job">Read job</button>
+          <button type="button" id="use-demo-job" class="secondary">Use demo posting</button>
+        </div>
+      </form>
+      <p id="job-progress" role="status" hidden></p>
+      <div id="job-result" hidden>
+        <div class="job-head">
+          <div>
+            <p class="eyebrow">Step 1 · The job</p>
+            <h3 id="job-title"></h3>
+            <p id="job-description"></p>
+          </div>
+          <div class="fit" id="fit" role="group" aria-labelledby="fit-label">
+            <span class="fit-num" id="fit-num">–</span>
+            <span id="fit-label">CV fit out of 100</span>
+          </div>
+        </div>
+
+        <div class="job-grid">
+          <div>
+            <p class="eyebrow">Step 2 · Skills the job asks for, checked against your CV</p>
+            <ul id="job-keywords" class="heat"></ul>
+            <p class="legend muted">
+              <span class="chip proven">Proven</span> in your CV ·
+              <span class="chip partial">Partly</span> ·
+              <span class="chip missing">Missing</span> ·
+              <span class="chip not_claimed">Not claimed</span> you chose not to claim it
+            </p>
+            <div id="fit-cats" class="cats"></div>
+            <h4>Requirements</h4>
+            <ul id="job-requirements" class="reqs"></ul>
+          </div>
+          <div class="fixes" aria-labelledby="fixes-heading">
+            <p class="eyebrow">Step 3 · Fix before you upload</p>
+            <h4 id="fixes-heading">Suggested fixes</h4>
+            <ol id="fix-list"></ol>
+            <button type="button" id="rewrite" class="secondary">Rewrite my CV and cover letter</button>
+            <p class="muted">Only facts your CV proves are written. Anything missing stays out.</p>
+            <div id="rewrite-out" hidden>
+              <details open><summary>Tailored CV</summary><pre id="rw-cv"></pre></details>
+              <details><summary>Cover letter</summary><pre id="rw-letter"></pre></details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="cv-heading">
+      <h2 id="cv-heading">Your CV (PDF)</h2>
+      <p class="muted" id="cv-status" role="status">Upload it once. Every run then uploads it to the form for you.</p>
+      <label for="cv-file">Choose your CV</label>
+      <input type="file" id="cv-file" accept="application/pdf,.pdf">
+      <button type="button" class="secondary" id="cv-forget" hidden>Forget saved CV</button>
+    </section>
+
     <section class="screen-card" aria-labelledby="screen-heading">
       <div class="screen-head">
         <h2 id="screen-heading">Agent's browser <span class="muted">· H cloud computer use</span></h2>
@@ -83,9 +146,24 @@
       </section>
 
       <section class="panel activity" aria-labelledby="activity-heading">
-        <h2 id="activity-heading">Narration</h2>
-        <p class="muted" id="idle-log">Every step is spoken before it happens.</p>
+        <h2 id="activity-heading" tabindex="-1">Narration</h2>
+        <p class="muted" id="idle-log">Each step the agent reports is captioned here, with its time.</p>
         <ol id="log" role="log" aria-label="Agent activity"></ol>
+      </section>
+
+      <section class="panel demo-chat" aria-labelledby="demo-chat-heading">
+        <h2 id="demo-chat-heading">Voice assistant</h2>
+        <p class="muted" id="demo-chat-help">Press M or the button and talk, or type. Try "apply", "pause", "where are you". It cannot approve: press Enter for that.</p>
+        <button type="button" id="mic" aria-pressed="false">Talk (M)</button>
+        <p class="muted" id="mic-status" role="status"></p>
+        <ul id="demo-chat-log" role="log" aria-label="Voice assistant messages"></ul>
+        <form id="demo-chat-form">
+          <label for="demo-chat-input">Message</label>
+          <div class="demo-chat-compose">
+            <input id="demo-chat-input" aria-describedby="demo-chat-help" maxlength="500" required>
+            <button type="submit">Send</button>
+          </div>
+        </form>
       </section>
     </aside>
 
@@ -112,6 +190,7 @@
           <a id="replay" target="_blank" rel="noopener noreferrer" hidden>Replay the application ↗</a>
           <a id="verifier-replay" target="_blank" rel="noopener noreferrer" hidden>Replay the verifier ↗</a>
         </div>
+        <button type="button" class="secondary" id="download-receipt">Download receipt (.json)</button>
       </div>
     </section>
   </main>

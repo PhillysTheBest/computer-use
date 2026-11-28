@@ -1,0 +1,50 @@
+{
+  "note": "Tailoring and scoring facts only. contracts/facts.json stays limited to the form fields. Fictional demo data.",
+  "facts": [
+    {
+      "id": "f101",
+      "kind": "achievement",
+      "text": "Cut mean time to diagnose incidents from about 40 to 15 minutes, as measured in the team's incident log, by adding structured request logging to 3 internal Python services.",
+      "source": "cv:line 16",
+      "of": "f4"
+    },
+    {
+      "id": "f102",
+      "kind": "achievement",
+      "text": "Raised test coverage of the billing service from 55% to 82%, as measured by pytest-cov, by writing 60 automated pytest tests.",
+      "source": "cv:line 17",
+      "of": "f4"
+    },
+    {
+      "id": "f103",
+      "kind": "achievement",
+      "text": "Shortened the nightly SQL report from 9 to 3 minutes, as measured by job run time, by adding two indexes and rewriting one query.",
+      "source": "cv:line 18",
+      "of": "f4"
+    },
+    {
+      "id": "f104",
+      "kind": "education",
+      "text": "BSc Computer Science (2:1 predicted), University of Exampleshire, 2023 to 2026",
+      "source": "cv:line 21"
+    },
+    {
+      "id": "f105",
+      "kind": "project",
+      "text": "Built an expense-splitting web app in Python (Flask) and SQLite used by 12 housemates, as measured by 400+ logged expenses, by designing the schema and REST endpoints",
+      "source": "cv:line 24"
+    },
+    {
+      "id": "f106",
+      "kind": "skill",
+      "text": "Git, pytest, Flask, SQLite, REST APIs",
+      "source": "cv:line 27"
+    },
+    {
+      "id": "f107",
+      "kind": "achievement",
+      "text": "Coding club mentor: taught Python basics to 15 first-year students over 8 weeks",
+      "source": "cv:line 30"
+    }
+  ]
+}
