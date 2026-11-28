@@ -58,6 +58,7 @@ Each SSE `data:` line is one JSON object `{"type": ..., "ts": ISO, ...}`:
 | `receipt` | `receipt` (`schemas/receipt.schema.json`) |
 | `error` | `message` |
 | `heartbeat` | only on a change: `stalled` (no change from H for `FILLER_STALL_S`, default 45 s, while not paused/asking/approving), `last_change_s`, `reconnects`, and `reconnecting` (true when the `/changes` poll drops, false when it is back). Additive; clients may ignore it. `GET /api/state` always carries the latest `heartbeat: {last_change_s, stalled, reconnects}`. |
+| `memory` | only when Cognee is on (`COGNEE_ENABLED`, `COGNEE_API_KEY`, `COGNEE_BASE_URL`): one per CV form field before the run, `field`, `source` (`cognee` on a hit, else `local`), `status` (`hit, miss, timeout, error`), `ids` (fact ids on a hit), `ms`. The agent is offered only the facts Cognee retrieved; a field that misses falls back to all local facts. Additive; clients may ignore it. |
 
 Narration: the web speaks `narration` events, questions and approval summaries; it keeps at most
 2 lines queued, drops stale ones, and logs each line with its time (captions).

@@ -521,3 +521,72 @@ def test_transport_errors_back_off_and_resume_from_the_same_cursor(monkeypatch):
     lines = [e["text"] for e in got if e["type"] == "narration"]
     assert lines == ["Lost contact with the agent, reconnecting", "Reconnected, picking up where it left off"]
     assert events.STATE["heartbeat"]["reconnects"] == 2
+
+
+# ---- #2 Cognee memory in the run path, #3 local fallback (docs/missing-and-partial-tasks.md)
+
+def _collect(q):
+    got = []
+    while not q.empty():
+        got.append(q.get_nowait())
+    return got
+
+
+def test_cognee_off_leaves_facts_and_task_unchanged(monkeypatch):
+    import memory
+
+    monkeypatch.setattr(memory, "enabled", lambda: False)
+    q = events.subscribe(replay=False)
+    try:
+        assert filler.cv_evidence(FACTS) is FACTS
+        assert not [e for e in _collect(q) if e["type"] == "memory"]
+    finally:
+        events.unsubscribe(q)
+
+
+def test_cognee_hits_offer_only_the_matched_facts(monkeypatch):
+    import memory
+
+    by_label = {"Full name": "f1", "Email": "f2"}
+    monkeypatch.setattr(memory, "enabled", lambda: True)
+
+    def fake_ids(question, client=None, timeout=None):
+        hit = [fid for label, fid in by_label.items() if label in question]
+        return hit or ["f1"]  # every other field also "hits" f1
+
+    monkeypatch.setattr(memory, "candidate_ids", fake_ids)
+    q = events.subscribe(replay=False)
+    try:
+        offered = filler.cv_evidence(FACTS)
+        got = _collect(q)
+    finally:
+        events.unsubscribe(q)
+    assert [f["id"] for f in offered["facts"]] == ["f1", "f2"]
+    task = filler.build_task("https://tunnel.test/form/index.html", offered)
+    assert "- f1:" in task and "- f2:" in task and "- f3:" not in task
+    mem = [e for e in got if e["type"] == "memory"]
+    assert len(mem) == 6 and all(e["status"] == "hit" and e["source"] == "cognee" and "ms" in e for e in mem)
+    assert {e["field"]: e["ids"] for e in mem}["email"] == ["f2"]
+
+
+def test_cognee_timeout_falls_back_to_all_local_facts(monkeypatch):
+    import httpx
+    import memory
+
+    monkeypatch.setattr(memory, "enabled", lambda: True)
+
+    def slow(question, client=None, timeout=None):
+        raise httpx.ReadTimeout("cognee slow")
+
+    monkeypatch.setattr(memory, "candidate_ids", slow)
+    q = events.subscribe(replay=False)
+    try:
+        offered = filler.cv_evidence(FACTS)
+        got = _collect(q)
+    finally:
+        events.unsubscribe(q)
+    assert [f["id"] for f in offered["facts"]] == [f["id"] for f in FACTS["facts"]]
+    task = filler.build_task("https://tunnel.test/form/index.html", offered)
+    assert all(f"- {f['id']}:" in task for f in FACTS["facts"])
+    mem = [e for e in got if e["type"] == "memory"]
+    assert mem and all(e["status"] == "timeout" and e["source"] == "local" for e in mem)
