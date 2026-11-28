@@ -28,6 +28,27 @@
   <p id="notice" role="alert" hidden></p>
 
   <main class="stage">
+    <section class="panel job-panel" aria-labelledby="job-heading">
+      <h2 id="job-heading">Read a job posting</h2>
+      <form id="job-form">
+        <label for="job-url">Job posting URL</label>
+        <div class="job-actions">
+          <input id="job-url" type="text" inputmode="url" autocomplete="url" required>
+          <button type="submit" id="read-job">Read job</button>
+          <button type="button" id="use-demo-job" class="secondary">Use demo posting</button>
+        </div>
+      </form>
+      <p id="job-progress" role="status" hidden></p>
+      <div id="job-result" hidden>
+        <h3 id="job-title"></h3>
+        <p id="job-description"></p>
+        <h4>Keywords</h4>
+        <ul id="job-keywords"></ul>
+        <h4>Requirements</h4>
+        <ul id="job-requirements"></ul>
+      </div>
+    </section>
+
     <section class="screen-card" aria-labelledby="screen-heading">
       <div class="screen-head">
         <h2 id="screen-heading">Agent's browser <span class="muted">· H cloud computer use</span></h2>

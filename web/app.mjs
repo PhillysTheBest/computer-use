@@ -14,6 +14,9 @@ const notice = byId("notice")
 const liveView = byId("live-view")
 const tamper = byId("tamper")
 const mute = byId("mute")
+const jobUrl = byId("job-url")
+const jobProgress = byId("job-progress")
+const jobResult = byId("job-result")
 
 const narrator = createNarrator({
   speech: window.speechSynthesis,
@@ -68,6 +71,9 @@ function setNotice(message) {
 
 function updateControls() {
   start.disabled = !connected || requestPending || !terminal.has(state)
+  byId("read-job").disabled = start.disabled
+  jobUrl.readOnly = requestPending
+  byId("use-demo-job").disabled = requestPending
   pause.disabled = !connected || requestPending || !pausable.has(state)
   pause.textContent = state === "paused" ? "Resume" : "Pause"
   cancel.disabled = !connected || requestPending || terminal.has(state)
@@ -299,7 +305,7 @@ stream.onerror = () => {
   updateControls()
 }
 
-async function post(path, body = {}) {
+async function post(path, body = {}, readResponse = () => true) {
   if (requestPending || !connected) return false
   requestPending = true
   updateControls()
@@ -314,7 +320,7 @@ async function post(path, body = {}) {
       const payload = await response.json().catch(() => ({}))
       throw new Error(payload.detail || payload.message || `Request failed (${response.status})`)
     }
-    return true
+    return await readResponse(response)
   } catch (error) {
     setNotice(error.message)
     return false
@@ -323,6 +329,42 @@ async function post(path, body = {}) {
     updateControls()
   }
 }
+
+byId("use-demo-job").addEventListener("click", () => {
+  jobUrl.value = "/form/job.html"
+  jobUrl.focus()
+})
+
+byId("job-form").addEventListener("submit", async event => {
+  event.preventDefault()
+  if (byId("read-job").disabled) return
+  const url = jobUrl.value.trim()
+  if (!url) {
+    setNotice("Enter a job posting URL.")
+    jobUrl.focus()
+    return
+  }
+
+  jobResult.hidden = true
+  jobProgress.hidden = false
+  jobProgress.textContent = "Reading the job posting…"
+  const job = await post("job", { job_url: url }, response => response.json())
+  jobProgress.textContent = job ? "Job posting read." : ""
+  jobProgress.hidden = !job
+  if (!job) return
+
+  byId("job-title").textContent = [job.title, job.company].filter(Boolean).join(" at ")
+  byId("job-description").textContent = job.description
+  for (const [id, values] of [["job-keywords", job.keywords], ["job-requirements", job.requirements]]) {
+    const items = values.length ? values : ["None found"]
+    byId(id).replaceChildren(...items.map(value => {
+      const item = document.createElement("li")
+      item.textContent = value
+      return item
+    }))
+  }
+  jobResult.hidden = false
+})
 
 start.addEventListener("click", () => {
   if (start.disabled) return

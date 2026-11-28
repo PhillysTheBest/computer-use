@@ -147,6 +147,16 @@ button.secondary kbd { background: transparent; border-color: currentColor; }
   background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem;
 }
 .panel h2 { margin-bottom: .6rem; }
+.job-panel { grid-column: 1 / -1; }
+.job-panel form { display: grid; gap: .4rem; }
+.job-panel label { font-size: .9rem; font-weight: 600; }
+.job-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.job-actions input { flex: 1 1 20rem; min-width: 0; }
+#job-progress, #job-result { margin-top: .75rem; }
+#job-result { overflow-wrap: anywhere; }
+#job-result h3 { margin: 0 0 .4rem; }
+#job-result h4 { margin: .7rem 0 .2rem; }
+#job-result ul { margin: 0; padding-left: 1.2rem; }
 .eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .35rem; }
 
 .attention { border-width: 2px; animation: rise .25s ease-out; }
