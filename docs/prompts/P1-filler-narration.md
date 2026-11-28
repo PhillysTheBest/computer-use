@@ -56,5 +56,5 @@ pip install "hai-agents[cli]" fastapi uvicorn httpx pytest jsonschema
 - The board is GitHub issue #7: `export BOARD_ISSUE=7`, then `tools/board post "[<who>] ..."`.
 - When done, open a PR with `Closes #N` and post: `READY FOR MERGE PR #N. EVIDENCE: ... NOT TESTED: ... TOUCHES: ...`. **Do not merge.** TYK3's Claude Code reviews and merges.
 - H limit: 3 concurrent sessions per account. Use mocks and unit tests first, and keep live runs short.
-- Deadlines (London): 14:00 fill + narrate + ask one question | 14:45 FEATURE FREEZE | 15:30 three clean runs | 15:45 submitted.
+- Deadlines (London): 14:00 fill + narrate + ask one question | 14:45 approval + receipt (target) | 15:20 FEATURE FREEZE | 15:30 three clean runs | 15:45 submitted.
 - Stop and post `@TYK3` on the board if you are blocked 15 minutes, the same H call fails 3 times, or you need a contract change or someone else's file.

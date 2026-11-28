@@ -31,7 +31,7 @@ The web receipt table is already merged (`web/receipt.mjs`, PR #25). Match the r
 - One live run, with its replay link in the PR.
 
 **Session budget:** 3 concurrent sessions per account. On a 429, start the verifier only after the filler session ends.
-**Deadline:** ready for merge by 14:45 (freeze).
+**Deadline:** ready for merge by 14:45 (target; freeze is 15:20).
 
 ## SETUP (do this first, and do not build from scratch)
 ```
@@ -54,5 +54,5 @@ pip install "hai-agents[cli]" fastapi uvicorn httpx pytest jsonschema
 - The board is GitHub issue #7: `export BOARD_ISSUE=7`, then `tools/board post "[<who>] ..."`.
 - When done, open a PR with `Closes #N` and post: `READY FOR MERGE PR #N. EVIDENCE: ... NOT TESTED: ... TOUCHES: ...`. **Do not merge.** TYK3's Claude Code reviews and merges.
 - H limit: 3 concurrent sessions per account. Use mocks and unit tests first, and keep live runs short.
-- Deadlines (London): 14:00 fill + narrate + ask one question | 14:45 FEATURE FREEZE | 15:30 three clean runs | 15:45 submitted.
+- Deadlines (London): 14:00 fill + narrate + ask one question | 14:45 approval + receipt (target) | 15:20 FEATURE FREEZE | 15:30 three clean runs | 15:45 submitted.
 - Stop and post `@TYK3` on the board if you are blocked 15 minutes, the same H call fails 3 times, or you need a contract change or someone else's file.

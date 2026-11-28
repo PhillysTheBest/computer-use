@@ -58,7 +58,7 @@ Event and route shapes: `contracts/api.md`. Do not change contracts; propose cha
 |---|---|---|
 | 13:45 | P1-A server shell merged | chase P1-A |
 | 14:00 | fill + narrate + pause + ask one question | P1-B + P2 `ask_user` |
-| 14:45 | approval tied to page + receipt shown. **FEATURE FREEZE** | P2 approval, P3 merged, P1 calls the verifier |
+| 14:45 (freeze now 15:20) | approval tied to page + receipt shown | P2 approval, P3 merged, P1 calls the verifier |
 | 15:30 | three clean runs in a row | bug fixes only, from QA reports |
 | 15:45 | submitted | nothing new |
 

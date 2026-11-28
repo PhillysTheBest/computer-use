@@ -53,7 +53,7 @@ All tasks T0 to T14 are GitHub issues with owner labels, priority labels (P0/P1/
 ## 9. Gates, cut line, stop conditions
 - 13:00 hello run returns structured output and the test form opens locally. If not, stop everything else and tell the human and a mentor.
 - 14:00 agent fills the form, narrates, pauses on a key, asks one question mid-run. If custom tools cannot wait, switch to steering.
-- 14:45 approval tied to the page, verifier receipt shown. FEATURE FREEZE.
+- 14:45 approval tied to the page, verifier receipt shown (target). 15:20 FEATURE FREEZE (moved by TYK3).
 - 15:30 three clean full runs in a row, backup recording made.
 - 15:45 submitted.
 Cut line in order: ElevenLabs becomes browser speech; verifier becomes self-check plus screenshot; fingerprint becomes "ask again after any page change"; drop the real-form stretch. Never cut: narration, pause and cancel keys, the approval step, the receipt.

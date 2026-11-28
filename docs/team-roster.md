@@ -33,4 +33,4 @@ Done already (do not redo): hello run (#6), test form, facts and CV (#24), scree
 - Handoff: open a PR (`Closes #N`), then post `READY FOR MERGE PR #N. EVIDENCE: ... NOT TESTED: ... TOUCHES: ...`.
 - Blocked 15 minutes, the same H call failing 3 times, or a contract change needed: post `@TYK3`.
 
-Gates: 13:45 server shell | 14:00 fill + narrate + ask | 14:45 approval + receipt, FEATURE FREEZE | 15:30 three clean runs | 15:45 submitted.
+Gates: 13:45 server shell | 14:00 fill + narrate + ask | 14:45 approval + receipt (target) | 15:20 FEATURE FREEZE | 15:30 three clean runs | 15:45 submitted.
