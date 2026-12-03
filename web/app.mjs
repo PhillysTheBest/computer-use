@@ -388,7 +388,9 @@ async function post(path, body = {}, readResponse = () => true) {
     })
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}))
-      throw new Error(payload.detail || payload.message || `Request failed (${response.status})`)
+      const detail = Array.isArray(payload.detail) ? payload.detail.map(d => d.msg || JSON.stringify(d)).join("; ")
+        : typeof payload.detail === "object" && payload.detail ? JSON.stringify(payload.detail) : payload.detail
+      throw new Error(detail || payload.message || `Request failed (${response.status})`)
     }
     return await readResponse(response)
   } catch (error) {
@@ -476,7 +478,7 @@ byId("job-form").addEventListener("submit", async event => {
   jobResult.hidden = true
   jobProgress.hidden = false
   jobProgress.textContent = "Reading the job posting…"
-  const job = await post("job", { job_url: url }, response => response.json())
+  const job = await post("job", { job_url: new URL(url, location.href).href }, response => response.json())
   jobProgress.textContent = job ? "Job posting read." : ""
   jobProgress.hidden = !job
   if (!job) return
