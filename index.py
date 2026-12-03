@@ -7,6 +7,6 @@ test form deploy fine; run the agent itself from a long-lived host or locally be
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "server"))
 
 from main import app  # noqa: E402,F401

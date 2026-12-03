@@ -1,6 +1,6 @@
 # Deploying to Vercel
 
-Files: `api/index.py` (entry), `vercel.json` (routes everything to it, 300 s max), `requirements.txt` (points at `server/requirements.txt`).
+Files: `index.py` (root entry, Vercel's FastAPI zero-config: no rewrites needed), `vercel.json` (300 s max), `requirements.txt` (runtime deps inline, Vercel cannot parse `-r`). Live: https://verified-apply.vercel.app (team groundtruth-app). Deploy from a clean export of main so no local-only files go up.
 
 ## Environment variables to put in Vercel (Project, Settings, Environment Variables)
 | Name | Value | Notes |
